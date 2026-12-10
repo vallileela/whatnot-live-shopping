@@ -1,7 +1,8 @@
 import { Listing, Order, Show, ShowDetail, User, UserRole } from '../types';
+const API_BASE_URL = 'https://whatnot-live-backend.onrender.com';
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+  const res = await fetch(`${API_BASE_URL}${url}`, {
     headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
     ...options,
   });

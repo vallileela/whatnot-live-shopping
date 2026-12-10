@@ -1,0 +1,755 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  BadgeCheck,
+  Bot,
+  Camera,
+  Eye,
+  Flame,
+  Gavel,
+  Gift,
+  Play,
+  Send,
+  ShoppingBag,
+  Tv,
+  Volume2,
+  VolumeX,
+  X,
+  Zap,
+} from 'lucide-react';
+import { api, formatMoney } from '../lib/api';
+import { getSocket } from '../lib/socket';
+import {
+  ChatMessage,
+  Giveaway,
+  Listing,
+  Order,
+  PublicAuctionState,
+  Show,
+  User,
+} from '../types';
+import { LiveVideoHandle, LiveVideoStage } from '../components/LiveVideoStage';
+import { SwipeToBid } from '../components/SwipeToBid';
+import { StoreSheet } from '../components/StoreSheet';
+
+interface ShowRoomPageProps {
+  currentUser: User | null;
+  onRefreshUser: () => void;
+  onRequireAuth: () => void;
+}
+
+export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
+  currentUser,
+  onRefreshUser,
+  onRequireAuth,
+}) => {
+  const { id } = useParams<{ id: string }>();
+  const navigate = useNavigate();
+  const socket = useMemo(() => getSocket(), []);
+  const videoRef = useRef<LiveVideoHandle | null>(null);
+  const chatBottomRef = useRef<HTMLDivElement | null>(null);
+
+  const [show, setShow] = useState<Show | null>(null);
+  const [listings, setListings] = useState<Listing[]>([]);
+  const [auction, setAuction] = useState<PublicAuctionState | null>(null);
+  const [pinnedListingId, setPinnedListingId] = useState<string | null>(null);
+  const [giveaway, setGiveaway] = useState<Giveaway | null>(null);
+  const [hasEnteredGiveaway, setHasEnteredGiveaway] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [viewerCount, setViewerCount] = useState(0);
+  const [hostOnline, setHostOnline] = useState(false);
+  const [broadcastMode, setBroadcastMode] = useState<'off' | 'camera' | 'demo'>('off');
+  const [muted, setMuted] = useState(false);
+  const [following, setFollowing] = useState(false);
+  const [chatText, setChatText] = useState('');
+  const [nowMs, setNowMs] = useState(Date.now());
+  const [showStore, setShowStore] = useState(false);
+  const [showMaxBidSheet, setShowMaxBidSheet] = useState(false);
+  const [customBidDollars, setCustomBidDollars] = useState('');
+  const [toast, setToast] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const flashToast = (msg: string, ms = 2800) => {
+    setToast(msg);
+    setTimeout(() => setToast((curr) => (curr === msg ? null : curr)), ms);
+  };
+
+  useEffect(() => {
+    const timer = setInterval(() => setNowMs(Date.now()), 200);
+    return () => clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages]);
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    setLoading(true);
+    api
+      .getShow(id)
+      .then((data) => {
+        if (cancelled) return;
+        setShow(data);
+        setListings(data.listings);
+        setAuction(data.activeAuction ?? null);
+        setViewerCount(data.viewerCount);
+      })
+      .catch(() => {
+        if (!cancelled) setShow(null);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    if (!id) return;
+    socket.emit('show:join', { showId: id, userId: currentUser?.id });
+
+    const onState = (payload: {
+      showId: string;
+      viewerCount: number;
+      auction: PublicAuctionState | null;
+      giveaway: Giveaway | null;
+      hasEnteredGiveaway: boolean;
+      pinnedListingId: string | null;
+      listings: Listing[];
+      chat: ChatMessage[];
+      hostOnline: boolean;
+    }) => {
+      if (payload.showId !== id) return;
+      setViewerCount(payload.viewerCount);
+      setAuction(payload.auction);
+      setGiveaway(payload.giveaway);
+      setHasEnteredGiveaway(payload.hasEnteredGiveaway);
+      setPinnedListingId(payload.pinnedListingId);
+      setListings(payload.listings);
+      setMessages(payload.chat);
+      setHostOnline(payload.hostOnline);
+    };
+
+    const onViewerCount = (payload: { showId: string; viewerCount: number }) => {
+      if (payload.showId === id) setViewerCount(payload.viewerCount);
+    };
+
+    const onShowStatus = (updatedShow: Show) => {
+      if (updatedShow.id === id) setShow(updatedShow);
+    };
+
+    const onAuctionStarted = (a: PublicAuctionState) => {
+      if (a.showId === id) {
+        setAuction(a);
+        setShow((prev) => (prev ? { ...prev, status: 'live' } : prev));
+      }
+    };
+
+    const onAuctionUpdated = (payload: { auction: PublicAuctionState; extended: boolean }) => {
+      if (payload.auction.showId === id) {
+        setAuction(payload.auction);
+        if (payload.extended) flashToast('Anti-snipe! +5s added');
+      }
+    };
+
+    const onAuctionEnded = (payload: { auction: PublicAuctionState; order: Order | null }) => {
+      if (payload.auction.showId === id) {
+        setAuction(payload.auction);
+        if (payload.order) {
+          onRefreshUser();
+          if (currentUser && payload.order.buyerId === currentUser.id) {
+            flashToast(`You won "${payload.order.listingTitle}" for ${formatMoney(payload.order.amountCents)}!`, 4200);
+          }
+        }
+      }
+    };
+
+    const onListingsUpdated = (updated: Listing[]) => setListings(updated);
+    const onListingPinned = (p: { pinnedListingId: string | null }) => setPinnedListingId(p.pinnedListingId);
+    const onBinPurchased = (p: { order: Order }) => {
+      onRefreshUser();
+      if (currentUser && p.order.buyerId === currentUser.id) {
+        flashToast(`Bought "${p.order.listingTitle}"!`);
+      }
+    };
+    const onGiveawayUpdated = (g: Giveaway) => {
+      if (g.showId === id) {
+        setGiveaway(g);
+        if (g.status === 'drawn') setHasEnteredGiveaway(false);
+      }
+    };
+    const onChatMessage = (msg: ChatMessage) => {
+      if (msg.showId === id) setMessages((prev) => [...prev.slice(-120), msg]);
+    };
+    const onHostOnline = (p: { showId: string }) => p.showId === id && setHostOnline(true);
+    const onHostOffline = (p: { showId: string }) => p.showId === id && setHostOnline(false);
+
+    socket.on('show:state', onState);
+    socket.on('show:viewerCount', onViewerCount);
+    socket.on('show:status', onShowStatus);
+    socket.on('auction:started', onAuctionStarted);
+    socket.on('auction:updated', onAuctionUpdated);
+    socket.on('auction:ended', onAuctionEnded);
+    socket.on('listings:updated', onListingsUpdated);
+    socket.on('listing:pinned', onListingPinned);
+    socket.on('bin:purchased', onBinPurchased);
+    socket.on('giveaway:updated', onGiveawayUpdated);
+    socket.on('chat:message', onChatMessage);
+    socket.on('rtc:host-online', onHostOnline);
+    socket.on('rtc:host-offline', onHostOffline);
+
+    return () => {
+      socket.emit('show:leave', { showId: id });
+      socket.off('show:state', onState);
+      socket.off('show:viewerCount', onViewerCount);
+      socket.off('show:status', onShowStatus);
+      socket.off('auction:started', onAuctionStarted);
+      socket.off('auction:updated', onAuctionUpdated);
+      socket.off('auction:ended', onAuctionEnded);
+      socket.off('listings:updated', onListingsUpdated);
+      socket.off('listing:pinned', onListingPinned);
+      socket.off('bin:purchased', onBinPurchased);
+      socket.off('giveaway:updated', onGiveawayUpdated);
+      socket.off('chat:message', onChatMessage);
+      socket.off('rtc:host-online', onHostOnline);
+      socket.off('rtc:host-offline', onHostOffline);
+    };
+  }, [currentUser, id, onRefreshUser, socket]);
+
+  if (loading) {
+    return (
+      <div className="live-room-root" style={{ alignItems: 'center', justifyContent: 'center' }}>
+        Loading show...
+      </div>
+    );
+  }
+
+  if (!show) {
+    return (
+      <div className="live-room-root" style={{ alignItems: 'center', justifyContent: 'center', gap: 12 }}>
+        <div>Show not found.</div>
+        <button type="button" className="wn-btn wn-btn-yellow" onClick={() => navigate('/')}>
+          Back Home
+        </button>
+      </div>
+    );
+  }
+
+  const isHost = Boolean(currentUser && currentUser.id === show.sellerId);
+  const remainingMs = auction && auction.status === 'live' ? Math.max(0, auction.endsAt - nowMs) : 0;
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const isWinning = Boolean(currentUser && auction?.highBidderId === currentUser.id);
+  const queuedAuctions = listings.filter((l) => l.saleType === 'auction' && l.status === 'queued');
+  const nextQueuedAuction = queuedAuctions[0] ?? null;
+  const pinnedListing = listings.find((l) => l.id === pinnedListingId) ?? null;
+
+  const handleStartAuction = (listingId: string) => {
+    if (!currentUser) return onRequireAuth();
+    socket.emit(
+      'auction:start',
+      { showId: show.id, listingId, userId: currentUser.id },
+      (res: { ok: boolean; error?: string }) => {
+        if (!res.ok && res.error) flashToast(res.error);
+      },
+    );
+  };
+
+  const handlePlaceBid = (maxBidCents: number): Promise<void> => {
+    if (!currentUser) {
+      onRequireAuth();
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      socket.emit(
+        'auction:bid',
+        { showId: show.id, userId: currentUser.id, maxBidCents },
+        (res: { ok: boolean; error?: string }) => {
+          if (!res.ok) flashToast(res.error || 'Bid rejected');
+          resolve();
+        },
+      );
+    });
+  };
+
+  const handleBuyNow = (listingId: string): Promise<void> => {
+    if (!currentUser) {
+      onRequireAuth();
+      return Promise.resolve();
+    }
+    return new Promise((resolve) => {
+      socket.emit(
+        'bin:buy',
+        { showId: show.id, listingId, userId: currentUser.id },
+        (res: { ok: boolean; error?: string }) => {
+          if (res.ok) onRefreshUser();
+          else flashToast(res.error || 'Purchase failed');
+          resolve();
+        },
+      );
+    });
+  };
+
+  const handleSimulateBotBid = () => {
+    socket.emit('demo:simulate-bid', { showId: show.id }, (res: { ok: boolean; error?: string }) => {
+      if (!res.ok && res.error) flashToast(res.error);
+    });
+  };
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return onRequireAuth();
+    const trimmed = chatText.trim();
+    if (!trimmed) return;
+    socket.emit('chat:send', { showId: show.id, userId: currentUser.id, text: trimmed });
+    setChatText('');
+  };
+
+  const handleGiveawayClick = () => {
+    if (!currentUser) return onRequireAuth();
+    if (isHost) {
+      if (giveaway?.status === 'open') {
+        socket.emit('giveaway:draw', { showId: show.id, userId: currentUser.id });
+      } else {
+        socket.emit('giveaway:start', {
+          showId: show.id,
+          userId: currentUser.id,
+          title: 'Follower Pack Giveaway',
+        });
+      }
+    } else if (giveaway?.status === 'open' && !hasEnteredGiveaway) {
+      socket.emit(
+        'giveaway:enter',
+        { showId: show.id, userId: currentUser.id },
+        (res: { ok: boolean }) => {
+          if (res.ok) setHasEnteredGiveaway(true);
+        },
+      );
+    }
+  };
+
+  return (
+    <div className="live-room-root">
+      <LiveVideoStage
+        ref={videoRef}
+        show={show}
+        isHost={isHost}
+        hostOnline={hostOnline}
+        muted={muted}
+        socket={socket}
+        onBroadcastModeChange={setBroadcastMode}
+        onError={(m) => flashToast(m)}
+      />
+      <div className="live-room-scrim" />
+
+      {/* Top Overlay */}
+      <div className="room-top-bar">
+        <div className="host-pill">
+          <span
+            className="avatar-circle"
+            style={{ width: 28, height: 28, fontSize: '0.75rem', background: '#f59e0b' }}
+          >
+            {show.sellerName[0].toUpperCase()}
+          </span>
+          <div style={{ lineHeight: 1.15 }}>
+            <div style={{ fontSize: '0.78rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 3 }}>
+              {show.sellerName}
+              <BadgeCheck size={12} color="#3b82f6" />
+            </div>
+            <div style={{ fontSize: '0.64rem', color: '#cbd5e1' }}>4.9 ★ · {show.category}</div>
+          </div>
+          {!isHost && (
+            <button
+              type="button"
+              className={`follow-btn ${following ? 'following' : ''}`}
+              onClick={() => setFollowing((f) => !f)}
+            >
+              {following ? 'Following' : 'Follow'}
+            </button>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          <span className="pill-live" style={{ padding: '5px 9px', fontSize: '0.72rem' }}>
+            ● {show.status === 'live' ? 'LIVE' : 'PREVIEW'} · <Eye size={11} /> {viewerCount}
+          </span>
+          <button
+            type="button"
+            className="room-icon-btn"
+            onClick={() => navigate('/')}
+            aria-label="Leave show"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      </div>
+
+      {/* Giveaway Pill */}
+      {(giveaway || isHost) && (
+        <button type="button" className="giveaway-pill" onClick={handleGiveawayClick}>
+          <Gift size={13} color="#ffe600" />
+          {giveaway?.status === 'open' ? (
+            isHost ? (
+              <span>Giveaway ({giveaway.entryCount}) · Tap to Draw Winner</span>
+            ) : hasEnteredGiveaway ? (
+              <span>Entered Giveaway ✓ ({giveaway.entryCount})</span>
+            ) : (
+              <span>{giveaway.title} · Tap to Enter ({giveaway.entryCount})</span>
+            )
+          ) : giveaway?.winnerName ? (
+            <span>Winner: @{giveaway.winnerName} · {isHost ? 'Tap for New Giveaway' : 'Congrats!'}</span>
+          ) : (
+            <span>Start Giveaway</span>
+          )}
+        </button>
+      )}
+
+      {toast && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 8,
+            margin: '8px auto 0',
+            background: 'var(--accent)',
+            color: '#111216',
+            fontWeight: 800,
+            fontSize: '0.76rem',
+            padding: '5px 12px',
+            borderRadius: 999,
+          }}
+        >
+          {toast}
+        </div>
+      )}
+
+      {/* Middle Transparent Chat + Right Action Rail */}
+      <div className="room-middle-stage">
+        <div className="chat-overlay-col">
+          <div className="chat-scroll-mask">
+            {messages.map((m) => (
+              <div key={m.id} className={`chat-bubble ${m.roleBadge === 'system' ? 'system' : ''}`}>
+                {m.roleBadge === 'system' ? (
+                  <span>{m.text}</span>
+                ) : (
+                  <>
+                    {m.roleBadge === 'host' && (
+                      <span
+                        style={{
+                          background: 'var(--accent)',
+                          color: '#111216',
+                          fontSize: '0.6rem',
+                          fontWeight: 900,
+                          padding: '1px 5px',
+                          borderRadius: 4,
+                          marginRight: 5,
+                        }}
+                      >
+                        HOST
+                      </span>
+                    )}
+                    <strong style={{ color: '#e2e8f0', marginRight: 5 }}>@{m.username}</strong>
+                    <span>{m.text}</span>
+                  </>
+                )}
+              </div>
+            ))}
+            <div ref={chatBottomRef} />
+          </div>
+
+          <form className="chat-input-pill" onSubmit={handleSendChat}>
+            <input
+              value={chatText}
+              onChange={(e) => setChatText(e.target.value)}
+              placeholder={currentUser ? 'Say something...' : 'Sign in to chat'}
+            />
+            <button
+              type="submit"
+              style={{
+                width: 26,
+                height: 26,
+                borderRadius: 999,
+                border: 'none',
+                background: 'var(--accent)',
+                color: '#111216',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'pointer',
+              }}
+            >
+              <Send size={13} />
+            </button>
+          </form>
+        </div>
+
+        {/* Right Floating Action Rail */}
+        <div className="right-rail">
+          <button type="button" className="rail-btn" onClick={() => setShowStore(true)}>
+            <span className="rail-circle">
+              <ShoppingBag size={18} />
+            </span>
+            <span className="rail-badge">{listings.filter((l) => l.status !== 'sold').length}</span>
+            <span>Shop</span>
+          </button>
+
+          {!isHost && auction?.status === 'live' && (
+            <button type="button" className="rail-btn" onClick={() => setShowMaxBidSheet(true)}>
+              <span className="rail-circle">
+                <Gavel size={18} color="#ffe600" />
+              </span>
+              <span>Max Bid</span>
+            </button>
+          )}
+
+          {auction?.status === 'live' && (
+            <button
+              type="button"
+              className="rail-btn"
+              onClick={handleSimulateBotBid}
+              title="Trigger a simulated competitor bid for demo testing"
+            >
+              <span className="rail-circle">
+                <Bot size={18} color="#93c5fd" />
+              </span>
+              <span>Sim Bid</span>
+            </button>
+          )}
+
+          <button type="button" className="rail-btn" onClick={() => setMuted((m) => !m)}>
+            <span className="rail-circle">
+              {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
+            </span>
+            <span>{muted ? 'Muted' : 'Sound'}</span>
+          </button>
+
+          {isHost && (
+            <button
+              type="button"
+              className="rail-btn"
+              onClick={() =>
+                broadcastMode === 'off'
+                  ? videoRef.current?.startDemoStream()
+                  : videoRef.current?.stopStream()
+              }
+            >
+              <span
+                className="rail-circle"
+                style={{
+                  borderColor: broadcastMode !== 'off' ? '#ef4444' : undefined,
+                  background: broadcastMode !== 'off' ? 'rgba(239,68,68,0.28)' : undefined,
+                }}
+              >
+                {broadcastMode === 'off' ? <Tv size={18} color="#ffe600" /> : <Camera size={18} color="#fca5a5" />}
+              </span>
+              <span>{broadcastMode === 'off' ? 'Go Live' : 'Stop'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Auction Dock */}
+      <div className="auction-dock">
+        {auction ? (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: 1 }}>
+                <img
+                  src={auction.imageUrl}
+                  alt={auction.title}
+                  style={{ width: 42, height: 42, borderRadius: 9, objectFit: 'cover', flexShrink: 0 }}
+                />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, fontSize: '0.84rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {auction.title}
+                  </div>
+                  <div style={{ fontSize: '0.7rem', color: '#cbd5e1', display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span>
+                      {auction.suddenDeath ? (
+                        <>
+                          <Zap size={10} style={{ verticalAlign: 'middle' }} /> Sudden Death
+                        </>
+                      ) : (
+                        <>
+                          <Flame size={10} style={{ verticalAlign: 'middle' }} /> +5s Anti-Snipe
+                        </>
+                      )}
+                    </span>
+                    <span>· $4.99 ship</span>
+                  </div>
+                </div>
+              </div>
+
+              <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                <div style={{ fontSize: '1.15rem', fontWeight: 900, color: 'var(--accent)', lineHeight: 1 }}>
+                  {formatMoney(auction.currentBidCents)}
+                </div>
+                {auction.status === 'live' ? (
+                  <div
+                    style={{
+                      fontSize: '0.78rem',
+                      fontWeight: 900,
+                      fontVariantNumeric: 'tabular-nums',
+                      color: remainingSec <= 5 ? '#ff4d5e' : '#ffffff',
+                      marginTop: 2,
+                    }}
+                  >
+                    00:{String(remainingSec).padStart(2, '0')}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#16c784' }}>
+                    {auction.winnerName ? `SOLD @${auction.winnerName}` : 'UNSOLD'}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {auction.highBidderName && (
+              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: isWinning ? 'var(--success)' : '#e2e8f0' }}>
+                {isWinning ? '★ You are winning!' : `High bidder: @${auction.highBidderName} (${auction.bidCount} bids)`}
+              </div>
+            )}
+
+            {auction.status === 'live' && !isHost && (
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <div style={{ flex: 1 }}>
+                  <SwipeToBid
+                    label={`Slide to Bid ${formatMoney(auction.minNextBidCents)}`}
+                    onSwipeSuccess={() => handlePlaceBid(auction.minNextBidCents)}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="wn-btn"
+                  onClick={() => setShowMaxBidSheet(true)}
+                  style={{
+                    height: 48,
+                    padding: '0 14px',
+                    background: 'rgba(255,255,255,0.12)',
+                    borderColor: 'rgba(255,255,255,0.18)',
+                    color: '#ffffff',
+                  }}
+                >
+                  Custom
+                </button>
+              </div>
+            )}
+
+            {auction.status === 'ended' && isHost && nextQueuedAuction && (
+              <button
+                type="button"
+                className="wn-btn wn-btn-yellow"
+                style={{ height: 44, width: '100%' }}
+                onClick={() => handleStartAuction(nextQueuedAuction.id)}
+              >
+                <Play size={15} />
+                Run Next: {nextQueuedAuction.title}
+              </button>
+            )}
+          </>
+        ) : pinnedListing ? (
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '0.68rem', color: 'var(--accent)', fontWeight: 800 }}>PINNED BUY IT NOW</div>
+              <div style={{ fontWeight: 700, fontSize: '0.84rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {pinnedListing.title}
+              </div>
+            </div>
+            {!isHost && (
+              <button
+                type="button"
+                className="wn-btn wn-btn-yellow"
+                onClick={() => handleBuyNow(pinnedListing.id)}
+                style={{ padding: '9px 14px', flexShrink: 0 }}
+              >
+                Buy {formatMoney(pinnedListing.priceCents)}
+              </button>
+            )}
+          </div>
+        ) : isHost && nextQueuedAuction ? (
+          <button
+            type="button"
+            className="wn-btn wn-btn-yellow"
+            style={{ height: 44, width: '100%' }}
+            onClick={() => handleStartAuction(nextQueuedAuction.id)}
+          >
+            <Play size={15} />
+            Run Auction: {nextQueuedAuction.title}
+          </button>
+        ) : (
+          <div style={{ fontSize: '0.8rem', color: '#94a3b8', textAlign: 'center', padding: '6px 0' }}>
+            {isHost
+              ? 'Open Shop to queue or run an auction item.'
+              : 'Waiting for host to run the next auction · Tap Shop to browse'}
+          </div>
+        )}
+      </div>
+
+      {/* Store Sheet */}
+      {showStore && (
+        <StoreSheet
+          listings={listings}
+          pinnedListingId={pinnedListingId}
+          hasLiveAuction={auction?.status === 'live'}
+          isHost={isHost}
+          onStartAuction={handleStartAuction}
+          onBuyNow={handleBuyNow}
+          onPinListing={(lid) =>
+            currentUser && socket.emit('listing:pin', { showId: show.id, listingId: lid, userId: currentUser.id })
+          }
+          onClose={() => setShowStore(false)}
+        />
+      )}
+
+      {/* Custom Max Bid Bottom Sheet */}
+      {showMaxBidSheet && auction && (
+        <div className="sheet-backdrop" onClick={() => setShowMaxBidSheet(false)}>
+          <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-handle" />
+            <div style={{ fontWeight: 800, fontSize: '1rem' }}>Set Custom Max Bid</div>
+            <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>
+              Proxy bidding auto-bids for you up to your max without revealing it. Minimum:{' '}
+              {formatMoney(auction.minNextBidCents)}.
+            </div>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const cents = Math.round(parseFloat(customBidDollars) * 100);
+                if (!Number.isFinite(cents) || cents < auction.minNextBidCents) {
+                  flashToast(`Minimum bid is ${formatMoney(auction.minNextBidCents)}`);
+                  return;
+                }
+                await handlePlaceBid(cents);
+                setCustomBidDollars('');
+                setShowMaxBidSheet(false);
+              }}
+              style={{ display: 'flex', gap: 8 }}
+            >
+              <input
+                type="number"
+                step="1"
+                min={Math.ceil(auction.minNextBidCents / 100)}
+                value={customBidDollars}
+                onChange={(e) => setCustomBidDollars(e.target.value)}
+                placeholder={`$${Math.ceil(auction.minNextBidCents / 100)}`}
+                style={{
+                  flex: 1,
+                  background: 'rgba(255,255,255,0.08)',
+                  border: '1px solid rgba(255,255,255,0.2)',
+                  borderRadius: 12,
+                  padding: '10px 12px',
+                  color: '#fff',
+                }}
+                required
+              />
+              <button type="submit" className="wn-btn wn-btn-yellow" style={{ padding: '10px 16px' }}>
+                Set Max
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

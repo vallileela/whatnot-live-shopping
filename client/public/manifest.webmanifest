@@ -1,0 +1,9 @@
+{
+  "name": "Whatnot Live",
+  "short_name": "Whatnot",
+  "description": "Live shopping, real-time auctions, and giveaways",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffe600"
+}

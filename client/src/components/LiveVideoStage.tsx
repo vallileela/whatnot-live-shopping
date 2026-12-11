@@ -183,6 +183,8 @@ export const LiveVideoStage = React.forwardRef<LiveVideoHandle, LiveVideoStagePr
         localVideoTrackRef.current = vTrack;
         localAudioTrackRef.current = aTrack;
         setMicMuted(!aTrack);
+        setConnStatus('idle');
+        setViewerHasVideo(false);
 
         if (videoRef.current) {
           attachTrackToEl(vTrack, videoRef.current);
@@ -316,9 +318,12 @@ export const LiveVideoStage = React.forwardRef<LiveVideoHandle, LiveVideoStagePr
       }
     }, [isHost, muted]);
 
-    // Host cleanup on unmount or navigation away
+    // Host cleanup on unmount or navigation away, and reset any leftover viewer state
     useEffect(() => {
       if (!isHost) return;
+      setConnStatus('idle');
+      setViewerHasVideo(false);
+      setErrorMessage(null);
       return () => {
         void stopStream();
       };
@@ -436,6 +441,8 @@ export const LiveVideoStage = React.forwardRef<LiveVideoHandle, LiveVideoStagePr
 
       return () => {
         cancelled = true;
+        setConnStatus('idle');
+        setViewerHasVideo(false);
         void disconnectRoom();
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps

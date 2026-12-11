@@ -1,0 +1,21 @@
+{
+  "name": "SHOPON Live Commerce",
+  "short_name": "SHOPON",
+  "description": "Live video shopping, vertical discovery, real-time auctions, and instant checkout",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0d0e12",
+  "theme_color": "#ff245b",
+  "icons": [
+    {
+      "src": "/shopon-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/shopon-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

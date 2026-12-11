@@ -66,11 +66,17 @@ app.use('/api/admin', createAdminRouter(roomContext));
 
 // Serve built client when running single-service production deployment (e.g. Render)
 const clientDist = path.resolve(SERVER_ROOT, '..', 'client', 'dist');
-if (fs.existsSync(clientDist)) {
-  app.use(express.static(clientDist));
+const serverPublic = path.resolve(SERVER_ROOT, 'public');
+const staticUiDir = fs.existsSync(clientDist)
+  ? clientDist
+  : fs.existsSync(serverPublic)
+  ? serverPublic
+  : null;
+if (staticUiDir) {
+  app.use(express.static(staticUiDir));
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api') || req.path.startsWith('/socket.io') || req.path.startsWith('/uploads') || req.path.startsWith('/media')) return next();
-    res.sendFile(path.join(clientDist, 'index.html'));
+    res.sendFile(path.join(staticUiDir, 'index.html'));
   });
 }
 

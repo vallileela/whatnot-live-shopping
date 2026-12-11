@@ -89,13 +89,15 @@ export function createShowsRouter(ctx: RoomContext): Router {
         thumbnailUrl ||
           'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=900&q=80',
       ),
-      String(videoUrl || ''),
+      String(videoUrl || '/media/demo-1.mp4'),
       now,
       goLiveNow ? now : null,
     );
 
     const created = db.prepare('SELECT * FROM shows WHERE id = ?').get(id) as Record<string, unknown>;
-    res.status(201).json(mapShowRow(created, 0));
+    const mapped = mapShowRow(created, 0);
+    ctx.io.to('feed:lobby').emit('feed:refresh');
+    res.status(201).json(mapped);
   });
 
   router.post('/:id/status', requireAuth, (req: AuthedRequest, res) => {
@@ -126,6 +128,7 @@ export function createShowsRouter(ctx: RoomContext): Router {
     const updated = db.prepare('SELECT * FROM shows WHERE id = ?').get(show.id) as Record<string, unknown>;
     const mapped = mapShowRow(updated, ctx.getViewerCount(show.id));
     ctx.io.to(`show:${show.id}`).emit('show:status', mapped);
+    ctx.io.to('feed:lobby').emit('feed:refresh');
     res.json(mapped);
   });
 

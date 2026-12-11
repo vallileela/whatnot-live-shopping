@@ -43,6 +43,14 @@ export function getStoredToken(): string | null {
   return localStorage.getItem(TOKEN_STORAGE_KEY);
 }
 
+export function resolveMediaUrl(url: string | undefined | null): string {
+  if (!url) return '';
+  if (url.startsWith('/uploads/') || url.startsWith('/media/')) {
+    return `${getApiBaseUrl()}${url}`;
+  }
+  return url;
+}
+
 export function setStoredToken(token: string | null): void {
   if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
   else localStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -147,10 +155,46 @@ export const api = {
     category: string;
     imageUrl?: string;
     videoUrl?: string;
+    mediaUrls?: string[];
     priceCents: number;
     stock: number;
   }) =>
     request<Product>('/api/products', { method: 'POST', body: JSON.stringify(payload) }),
+  uploadMedia: (
+    file: File,
+    onProgress?: (percent: number) => void,
+  ): Promise<{ url: string; kind: 'image' | 'video'; mimeType: string; sizeBytes: number; filename: string }> => {
+    return new Promise((resolve, reject) => {
+      const formData = new FormData();
+      formData.append('file', file);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', `${getApiBaseUrl()}/api/uploads`);
+      const token = getStoredToken();
+      if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && onProgress) {
+          onProgress(Math.round((ev.loaded / ev.total) * 100));
+        }
+      };
+
+      xhr.onload = () => {
+        try {
+          const parsed = JSON.parse(xhr.responseText || '{}');
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed);
+          } else {
+            reject(new Error(parsed.error || `Upload failed (${xhr.status})`));
+          }
+        } catch {
+          reject(new Error(`Upload failed (${xhr.status})`));
+        }
+      };
+      xhr.onerror = () => reject(new Error('Network error during upload'));
+      xhr.send(formData);
+    });
+  },
   updateProduct: (id: string, payload: Partial<Product>) =>
     request<Product>(`/api/products/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   deleteProduct: (id: string) =>

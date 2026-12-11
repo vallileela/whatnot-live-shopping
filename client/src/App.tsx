@@ -7,6 +7,7 @@ import { Navbar } from './components/Navbar';
 import { BottomTabBar } from './components/BottomTabBar';
 import { AuthModal } from './components/AuthModal';
 import { FeedPage } from './pages/FeedPage';
+import { ThumbnailFeedPage } from './pages/ThumbnailFeedPage';
 import { BrowsePage } from './pages/BrowsePage';
 import { ProductDetailPage } from './pages/ProductDetailPage';
 import { SellerProfilePage } from './pages/SellerProfilePage';
@@ -66,7 +67,7 @@ const MobileShell: React.FC<ShellProps> = ({
 
   const path = location.pathname;
   const inLiveRoom = path.startsWith('/shows/');
-  const inVerticalFeed = path === '/';
+  const inVerticalFeed = path.startsWith('/reels');
   const isWideWorkspace = path.startsWith('/studio') || path.startsWith('/admin');
 
   return (
@@ -116,6 +117,17 @@ const MobileShell: React.FC<ShellProps> = ({
           <Routes>
             <Route
               path="/"
+              element={
+                <ThumbnailFeedPage
+                  searchQuery={searchQuery}
+                  currentUser={currentUser}
+                  onRequireAuth={onOpenAuth}
+                  onCartUpdated={onRefreshCounts}
+                />
+              }
+            />
+            <Route
+              path="/reels"
               element={
                 <FeedPage
                   currentUser={currentUser}

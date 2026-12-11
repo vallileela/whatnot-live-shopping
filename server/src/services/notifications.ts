@@ -9,6 +9,10 @@ export function bindNotificationIO(io: Server): void {
   ioRef = io;
 }
 
+export function emitFeedRefresh(): void {
+  ioRef?.to('feed:lobby').emit('feed:refresh');
+}
+
 export function pushNotification(params: {
   userId: string;
   type: NotificationItem['type'];

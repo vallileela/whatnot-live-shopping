@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Flame, ShoppingBag } from 'lucide-react';
-import { api, formatMoney } from '../lib/api';
+import { Flame, Play, ShoppingBag } from 'lucide-react';
+import { api, formatMoney, resolveMediaUrl } from '../lib/api';
 import { Product, Show, User } from '../types';
 import { ShowCard } from '../components/ShowCard';
 
-const CATEGORIES = ['For You', 'Trading Cards', 'Sneakers', 'Vintage', 'Collectibles', 'Electronics'];
+const CATEGORIES = ['For You', 'Electronics', 'Watches', 'Fashion', 'Gaming', 'Trading Cards', 'Sneakers', 'Vintage', 'Collectibles'];
 
 export const BrowsePage: React.FC<{
   searchQuery: string;
@@ -105,12 +105,31 @@ export const BrowsePage: React.FC<{
               <div className="shows-grid-2">
                 {products.map((p) => (
                   <div key={p.id} className="wn-card-light" style={{ padding: 10, gap: 7 }}>
-                    <Link to={`/products/${p.id}`}>
+                    <Link to={`/products/${p.id}`} style={{ position: 'relative', display: 'block' }}>
                       <img
-                        src={p.imageUrl}
+                        src={resolveMediaUrl(p.imageUrl)}
                         alt={p.title}
-                        style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: 10 }}
+                        style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: 10, display: 'block' }}
                       />
+                      {p.videoUrl && (
+                        <span
+                          style={{
+                            position: 'absolute',
+                            top: '50%',
+                            left: '50%',
+                            transform: 'translate(-50%, -50%)',
+                            width: 38,
+                            height: 38,
+                            borderRadius: 999,
+                            background: 'rgba(0,0,0,0.55)',
+                            border: '1.5px solid rgba(255,255,255,0.8)',
+                            display: 'grid',
+                            placeItems: 'center',
+                          }}
+                        >
+                          <Play size={16} color="#fff" fill="#fff" />
+                        </span>
+                      )}
                     </Link>
                     <Link to={`/products/${p.id}`} className="wn-card-title">
                       {p.title}

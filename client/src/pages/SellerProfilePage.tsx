@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, BadgeCheck, Users } from 'lucide-react';
-import { api, formatMoney } from '../lib/api';
+import { ArrowLeft, BadgeCheck, Play, Users } from 'lucide-react';
+import { api, formatMoney, resolveMediaUrl } from '../lib/api';
 import { SellerProfileResponse, User } from '../types';
 import { ShowCard } from '../components/ShowCard';
 
@@ -89,11 +89,18 @@ export const SellerProfilePage: React.FC<{
       <div className="shows-grid-2">
         {data.products.map((p) => (
           <Link key={p.id} to={`/products/${p.id}`} className="wn-card-light" style={{ padding: 10, gap: 6 }}>
-            <img
-              src={p.imageUrl}
-              alt={p.title}
-              style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: 10 }}
-            />
+            <div style={{ position: 'relative' }}>
+              <img
+                src={resolveMediaUrl(p.imageUrl)}
+                alt={p.title}
+                style={{ width: '100%', aspectRatio: '1 / 1', objectFit: 'cover', borderRadius: 10, display: 'block' }}
+              />
+              {p.videoUrl && (
+                <span style={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', width: 34, height: 34, borderRadius: 999, background: 'rgba(0,0,0,0.55)', display: 'grid', placeItems: 'center' }}>
+                  <Play size={14} color="#fff" fill="#fff" />
+                </span>
+              )}
+            </div>
             <div className="wn-card-title">{p.title}</div>
             <strong style={{ color: 'var(--brand-accent)' }}>{formatMoney(p.priceCents)}</strong>
           </Link>

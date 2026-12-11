@@ -1,5 +1,5 @@
 import React from 'react';
-import { Compass, Flame, Plus, ShoppingBag, User as UserIcon } from 'lucide-react';
+import { Home, MessageSquare, Plus, Search, User as UserIcon } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { User } from '../types';
 
@@ -19,8 +19,8 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
         className={`tab-item ${path === '/' ? 'active' : ''}`}
         onClick={() => navigate('/')}
       >
-        <Flame size={20} strokeWidth={path === '/' ? 2.6 : 2} />
-        <span>Feed</span>
+        <Home size={21} strokeWidth={path === '/' ? 2.6 : 2} fill={path === '/' ? '#111216' : 'none'} />
+        <span>Home</span>
       </button>
 
       <button
@@ -28,8 +28,8 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
         className={`tab-item ${path.startsWith('/browse') || path.startsWith('/products') ? 'active' : ''}`}
         onClick={() => navigate('/browse')}
       >
-        <Compass size={20} strokeWidth={path.startsWith('/browse') ? 2.6 : 2} />
-        <span>Shop</span>
+        <Search size={21} strokeWidth={path.startsWith('/browse') ? 2.6 : 2} />
+        <span>Categories</span>
       </button>
 
       <button
@@ -38,7 +38,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
         onClick={() => navigate('/studio')}
       >
         <span className="tab-sell-pill">
-          <Plus size={18} strokeWidth={2.8} />
+          <Plus size={16} strokeWidth={2.8} />
         </span>
         <span>Sell</span>
       </button>
@@ -48,13 +48,13 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
         className={`tab-item ${path === '/orders' ? 'active' : ''}`}
         onClick={() => navigate('/orders')}
       >
-        <ShoppingBag size={20} strokeWidth={path === '/orders' ? 2.6 : 2} />
-        <span>Orders</span>
+        <MessageSquare size={20} strokeWidth={path === '/orders' ? 2.6 : 2} />
+        <span>Activity</span>
       </button>
 
       <button
         type="button"
-        className={`tab-item ${path === '/profile' || path === '/admin' ? 'active' : ''}`}
+        className={`tab-item ${path === '/profile' ? 'active' : ''}`}
         onClick={() => navigate('/profile')}
       >
         {currentUser ? (
@@ -67,7 +67,7 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
         ) : (
           <UserIcon size={20} />
         )}
-        <span>Profile</span>
+        <span>Account</span>
       </button>
     </nav>
   );

@@ -121,6 +121,7 @@ export function createFeedRouter(ctx: RoomContext): Router {
           category: p.category,
           imageUrl: p.imageUrl,
           videoUrl: p.videoUrl,
+          mediaUrls: p.mediaUrls,
           priceCents: p.priceCents,
           isLive: false,
           viewerCount: 0,
@@ -135,7 +136,9 @@ export function createFeedRouter(ctx: RoomContext): Router {
     }
 
     const filtered = items.filter((item) => {
-      if (category && category !== 'All' && category !== 'For You' && category !== 'Live Now') {
+      if (category === 'Videos') {
+        if (!item.videoUrl || item.kind !== 'product') return false;
+      } else if (category && category !== 'All' && category !== 'For You' && category !== 'Live Now') {
         if (item.category.toLowerCase() !== category.toLowerCase()) return false;
       }
       if (category === 'Live Now' && !item.isLive) return false;
@@ -163,6 +166,7 @@ export function createFeedRouter(ctx: RoomContext): Router {
     }
 
     const countRow = db.prepare('SELECT COUNT(*) AS count FROM feed_likes WHERE target_id = ?').get(targetId) as { count: number };
+    ctx.io.to('feed:lobby').emit('feed:like', { targetId, likeCount: countRow.count });
     res.json({ liked, likeCount: countRow.count });
   });
 

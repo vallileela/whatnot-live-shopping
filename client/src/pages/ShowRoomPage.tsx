@@ -183,7 +183,9 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
       }
     };
     const onChatMessage = (msg: ChatMessage) => {
-      if (msg.showId === id) setMessages((prev) => [...prev.slice(-120), msg]);
+      if (msg.showId === id) {
+        setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev.slice(-120), msg]));
+      }
     };
     const onHostOnline = (p: { showId: string }) => p.showId === id && setHostOnline(true);
     const onHostOffline = (p: { showId: string }) => p.showId === id && setHostOnline(false);
@@ -218,7 +220,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
       socket.off('rtc:host-online', onHostOnline);
       socket.off('rtc:host-offline', onHostOffline);
     };
-  }, [currentUser, id, onRefreshUser, socket]);
+  }, [currentUser?.id, id, socket]);
 
   if (loading) {
     return (
@@ -294,9 +296,13 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
   };
 
   const handleSimulateBotBid = () => {
-    socket.emit('demo:simulate-bid', { showId: show.id }, (res: { ok: boolean; error?: string }) => {
-      if (!res.ok && res.error) flashToast(res.error);
-    });
+    socket.emit(
+      'demo:simulate-bid',
+      { showId: show.id, excludeUserId: currentUser?.id },
+      (res: { ok: boolean; error?: string }) => {
+        if (!res.ok && res.error) flashToast(res.error);
+      },
+    );
   };
 
   const handleSendChat = (e: React.FormEvent) => {

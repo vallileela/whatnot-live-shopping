@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { db, mapProductRow, mapShowRow, mapUserRow } from '../db.js';
 import { AuthedRequest, getOptionalUser, requireAuth, requireRole } from '../middleware/auth.js';
+import { emitFeedRefresh } from '../services/notifications.js';
 
 export const productsRouter = Router();
 
@@ -53,6 +54,8 @@ productsRouter.post('/products', requireAuth, requireRole('seller', 'admin'), (r
   const imageUrl = String(req.body?.imageUrl ?? '').trim() ||
     'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=800&q=80';
   const videoUrl = String(req.body?.videoUrl ?? '').trim();
+  const rawMedia = Array.isArray(req.body?.mediaUrls) ? req.body.mediaUrls.map(String).filter(Boolean) : [];
+  const mediaUrlsJson = JSON.stringify(rawMedia);
   const priceCents = Number(req.body?.priceCents);
   const stock = Number(req.body?.stock ?? 1);
 
@@ -69,11 +72,12 @@ productsRouter.post('/products', requireAuth, requireRole('seller', 'admin'), (r
   const id = `prod-${uuidv4().slice(0, 8)}`;
   const now = Date.now();
   db.prepare(`
-    INSERT INTO products (id, seller_id, seller_name, title, description, category, image_url, video_url, price_cents, stock, is_active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-  `).run(id, seller.id, seller.username, title, description, category, imageUrl, videoUrl, priceCents, stock, now);
+    INSERT INTO products (id, seller_id, seller_name, title, description, category, image_url, video_url, media_urls, price_cents, stock, is_active, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+  `).run(id, seller.id, seller.username, title, description, category, imageUrl, videoUrl, mediaUrlsJson, priceCents, stock, now);
 
   const created = db.prepare('SELECT * FROM products WHERE id = ?').get(id) as Record<string, unknown>;
+  emitFeedRefresh();
   res.status(201).json(mapProductRow(created));
 });
 
@@ -92,17 +96,21 @@ productsRouter.patch('/products/:id', requireAuth, requireRole('seller', 'admin'
   const category = req.body?.category !== undefined ? String(req.body.category).trim() : existing.category;
   const imageUrl = req.body?.imageUrl !== undefined ? String(req.body.imageUrl).trim() : existing.imageUrl;
   const videoUrl = req.body?.videoUrl !== undefined ? String(req.body.videoUrl).trim() : existing.videoUrl;
+  const mediaUrls = Array.isArray(req.body?.mediaUrls)
+    ? req.body.mediaUrls.map(String).filter(Boolean)
+    : existing.mediaUrls;
   const priceCents = req.body?.priceCents !== undefined ? Number(req.body.priceCents) : existing.priceCents;
   const stock = req.body?.stock !== undefined ? Number(req.body.stock) : existing.stock;
   const isActive = req.body?.isActive !== undefined ? (req.body.isActive ? 1 : 0) : (existing.isActive ? 1 : 0);
 
   db.prepare(`
     UPDATE products
-    SET title = ?, description = ?, category = ?, image_url = ?, video_url = ?, price_cents = ?, stock = ?, is_active = ?
+    SET title = ?, description = ?, category = ?, image_url = ?, video_url = ?, media_urls = ?, price_cents = ?, stock = ?, is_active = ?
     WHERE id = ?
-  `).run(title, description, category, imageUrl, videoUrl, priceCents, stock, isActive, existing.id);
+  `).run(title, description, category, imageUrl, videoUrl, JSON.stringify(mediaUrls), priceCents, stock, isActive, existing.id);
 
   const updated = db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id) as Record<string, unknown>;
+  emitFeedRefresh();
   res.json(mapProductRow(updated));
 });
 
@@ -117,6 +125,7 @@ productsRouter.delete('/products/:id', requireAuth, requireRole('seller', 'admin
   }
 
   db.prepare('UPDATE products SET is_active = 0 WHERE id = ?').run(existing.id);
+  emitFeedRefresh();
   res.json({ ok: true });
 });
 

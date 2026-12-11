@@ -3,6 +3,7 @@ import cors from 'cors';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Server } from 'socket.io';
 import { seedIfEmpty } from './db.js';
 import { initRealtime } from './realtime/socketHandlers.js';
@@ -13,6 +14,7 @@ import { productsRouter } from './routes/products.js';
 import { createFeedRouter } from './routes/feed.js';
 import { cartRouter } from './routes/cart.js';
 import { createAdminRouter } from './routes/admin.js';
+import { UPLOADS_DIR, uploadsRouter } from './routes/uploads.js';
 
 seedIfEmpty();
 
@@ -26,8 +28,26 @@ const io = new Server(server, {
   },
 });
 
+const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MEDIA_DIR = path.resolve(SERVER_ROOT, 'assets', 'videos');
+fs.mkdirSync(MEDIA_DIR, { recursive: true });
+
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
+app.use(
+  '/uploads',
+  express.static(UPLOADS_DIR, {
+    acceptRanges: true,
+    maxAge: '7d',
+  }),
+);
+app.use(
+  '/media',
+  express.static(MEDIA_DIR, {
+    acceptRanges: true,
+    maxAge: '7d',
+  }),
+);
 
 const roomContext = initRealtime(io);
 
@@ -41,14 +61,15 @@ app.use('/api/orders', ordersRouter);
 app.use('/api', productsRouter);
 app.use('/api', createFeedRouter(roomContext));
 app.use('/api', cartRouter);
+app.use('/api', uploadsRouter);
 app.use('/api/admin', createAdminRouter(roomContext));
 
 // Serve built client when running single-service production deployment (e.g. Render)
-const clientDist = path.resolve(process.cwd(), '..', 'client', 'dist');
+const clientDist = path.resolve(SERVER_ROOT, '..', 'client', 'dist');
 if (fs.existsSync(clientDist)) {
   app.use(express.static(clientDist));
   app.get('*', (req, res, next) => {
-    if (req.path.startsWith('/api') || req.path.startsWith('/socket.io')) return next();
+    if (req.path.startsWith('/api') || req.path.startsWith('/socket.io') || req.path.startsWith('/uploads') || req.path.startsWith('/media')) return next();
     res.sendFile(path.join(clientDist, 'index.html'));
   });
 }

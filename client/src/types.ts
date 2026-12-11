@@ -63,6 +63,7 @@ export interface Product {
   category: string;
   imageUrl: string;
   videoUrl: string;
+  mediaUrls?: string[];
   priceCents: number;
   stock: number;
   isActive: boolean;
@@ -166,6 +167,7 @@ export interface FeedItem {
   category: string;
   imageUrl: string;
   videoUrl: string;
+  mediaUrls?: string[];
   priceCents: number;
   isLive: boolean;
   showStatus?: ShowStatus;

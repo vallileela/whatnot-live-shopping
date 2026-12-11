@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { CreditCard, ShieldCheck, ShoppingCart, Trash2 } from 'lucide-react';
-import { api, formatMoney } from '../lib/api';
+import { api, formatMoney, resolveMediaUrl } from '../lib/api';
 import { CartItem, PaymentIntent, User } from '../types';
 
 const SHIPPING_CENTS = 499;
@@ -130,7 +130,7 @@ export const CartPage: React.FC<{
           {items.map((item) => (
             <div key={item.id} className="wn-card-light" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
               <img
-                src={item.imageUrl}
+                src={resolveMediaUrl(item.imageUrl)}
                 alt={item.title}
                 style={{ width: 58, height: 58, borderRadius: 10, objectFit: 'cover' }}
               />

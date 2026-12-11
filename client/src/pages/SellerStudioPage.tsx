@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, PackagePlus, Plus, Radio, Trash2, Truck } from 'lucide-react';
-import { api, formatMoney } from '../lib/api';
+import { ExternalLink, Film, ImagePlus, PackagePlus, Play, Plus, Radio, Trash2, Truck, X } from 'lucide-react';
+import { api, formatMoney, resolveMediaUrl } from '../lib/api';
 import { Order, OrderStatus, Product, Show, User } from '../types';
 
 interface SellerStudioPageProps {
@@ -28,7 +28,11 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
   const [prodPriceDollars, setProdPriceDollars] = useState('25');
   const [prodStock, setProdStock] = useState('5');
   const [prodImg, setProdImg] = useState('');
+  const [prodGallery, setProdGallery] = useState<string[]>([]);
   const [prodVid, setProdVid] = useState('');
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [videoUploadPct, setVideoUploadPct] = useState<number | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
 
   // Create Show Form
   const [showTitle, setShowTitle] = useState('');
@@ -106,14 +110,55 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
   const totalRevenueCents = sellerOrders.reduce((acc, o) => acc + o.amountCents, 0);
   const totalPayoutCents = sellerOrders.reduce((acc, o) => acc + o.sellerPayoutCents, 0);
 
+  const handleImageFiles = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadError(null);
+    setUploadingImg(true);
+    try {
+      const uploadedUrls: string[] = [];
+      for (const file of Array.from(files)) {
+        const res = await api.uploadMedia(file);
+        uploadedUrls.push(res.url);
+      }
+      if (!prodImg && uploadedUrls[0]) {
+        setProdImg(uploadedUrls[0]);
+        setProdGallery((prev) => [...prev, ...uploadedUrls.slice(1)]);
+      } else {
+        setProdGallery((prev) => [...prev, ...uploadedUrls]);
+      }
+      notify(`Uploaded ${uploadedUrls.length} image(s)`);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Image upload failed');
+    } finally {
+      setUploadingImg(false);
+    }
+  };
+
+  const handleVideoFile = async (files: FileList | null) => {
+    const file = files?.[0];
+    if (!file) return;
+    setUploadError(null);
+    setVideoUploadPct(0);
+    try {
+      const res = await api.uploadMedia(file, (pct) => setVideoUploadPct(pct));
+      setProdVid(res.url);
+      notify('Uploaded MP4 demo video!');
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : 'Video upload failed');
+    } finally {
+      setVideoUploadPct(null);
+    }
+  };
+
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload = {
       title: prodTitle,
       description: prodDesc,
       category: prodCat,
-      imageUrl: prodImg || undefined,
+      imageUrl: prodImg || prodGallery[0] || undefined,
       videoUrl: prodVid || undefined,
+      mediaUrls: prodGallery,
       priceCents: Math.round(parseFloat(prodPriceDollars) * 100) || 100,
       stock: parseInt(prodStock, 10) || 0,
     };
@@ -128,6 +173,7 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
     setProdTitle('');
     setProdDesc('');
     setProdImg('');
+    setProdGallery([]);
     setProdVid('');
     await loadData();
   };
@@ -140,6 +186,7 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
     setProdPriceDollars(String(Math.round(p.priceCents / 100)));
     setProdStock(String(p.stock));
     setProdImg(p.imageUrl);
+    setProdGallery(p.mediaUrls ?? []);
     setProdVid(p.videoUrl);
     setTab('products');
   };
@@ -274,11 +321,14 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
               <div className="wn-field">
                 <label>Category</label>
                 <select value={prodCat} onChange={(e) => setProdCat(e.target.value)}>
+                  <option>Electronics</option>
+                  <option>Watches</option>
+                  <option>Fashion</option>
+                  <option>Gaming</option>
                   <option>Trading Cards</option>
                   <option>Sneakers</option>
                   <option>Vintage</option>
                   <option>Collectibles</option>
-                  <option>Electronics</option>
                 </select>
               </div>
               <div className="wn-field">
@@ -294,22 +344,126 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
               <label>Description</label>
               <textarea rows={2} value={prodDesc} onChange={(e) => setProdDesc(e.target.value)} placeholder="Condition, grading, shipping info..." />
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-              <div className="wn-field">
-                <label>Image URL (optional)</label>
-                <input value={prodImg} onChange={(e) => setProdImg(e.target.value)} placeholder="https://..." />
+            {uploadError && (
+              <div style={{ color: '#e11d48', fontSize: '0.78rem', fontWeight: 700 }}>{uploadError}</div>
+            )}
+
+            {/* Device Image Upload + Gallery Preview */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 12, background: 'var(--surface-light)', border: '1px solid var(--border-light)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: 800 }}>Product Images</span>
+                <label className="wn-btn" style={{ padding: '5px 10px', fontSize: '0.74rem', cursor: 'pointer' }}>
+                  <ImagePlus size={13} />
+                  {uploadingImg ? 'Uploading...' : 'Upload Images'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={(e) => handleImageFiles(e.target.files)}
+                  />
+                </label>
               </div>
-              <div className="wn-field">
-                <label>Reel Video MP4 URL (optional)</label>
-                <input value={prodVid} onChange={(e) => setProdVid(e.target.value)} placeholder="https://..." />
+              <input
+                value={prodImg}
+                onChange={(e) => setProdImg(e.target.value)}
+                placeholder="Or paste cover image URL (https://...)"
+                style={{ background: '#fff', border: '1px solid var(--border-light)', borderRadius: 8, padding: '7px 9px', fontSize: '0.78rem' }}
+              />
+              {(prodImg || prodGallery.length > 0) && (
+                <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                  {[...(prodImg ? [prodImg] : []), ...prodGallery].map((url, idx) => (
+                    <div key={`${url}-${idx}`} style={{ position: 'relative' }}>
+                      <img
+                        src={resolveMediaUrl(url)}
+                        alt="preview"
+                        style={{ width: 54, height: 54, borderRadius: 8, objectFit: 'cover', border: idx === 0 ? '2px solid var(--brand-accent)' : '1px solid var(--border-light)' }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (idx === 0 && prodImg) {
+                            const next = prodGallery[0] || '';
+                            setProdImg(next);
+                            setProdGallery((g) => g.slice(1));
+                          } else {
+                            const gIdx = prodImg ? idx - 1 : idx;
+                            setProdGallery((g) => g.filter((_, i) => i !== gIdx));
+                          }
+                        }}
+                        style={{ position: 'absolute', top: -5, right: -5, width: 18, height: 18, borderRadius: 999, border: 'none', background: '#111216', color: '#fff', display: 'grid', placeItems: 'center', cursor: 'pointer' }}
+                      >
+                        <X size={10} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Device MP4 Video Upload + Preview */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, borderRadius: 12, background: 'var(--surface-light)', border: '1px solid var(--border-light)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <span style={{ fontSize: '0.78rem', fontWeight: 800 }}>Demonstration Video (MP4)</span>
+                <label className="wn-btn wn-btn-brand" style={{ padding: '5px 10px', fontSize: '0.74rem', cursor: 'pointer' }}>
+                  <Film size={13} />
+                  {videoUploadPct !== null ? `Uploading ${videoUploadPct}%` : 'Upload MP4 Video'}
+                  <input
+                    type="file"
+                    accept="video/mp4,video/webm,video/quicktime"
+                    style={{ display: 'none' }}
+                    onChange={(e) => handleVideoFile(e.target.files)}
+                  />
+                </label>
               </div>
+              {videoUploadPct !== null && (
+                <div style={{ height: 6, background: '#e5e7eb', borderRadius: 999, overflow: 'hidden' }}>
+                  <div style={{ width: `${videoUploadPct}%`, height: '100%', background: 'var(--brand-gradient)' }} />
+                </div>
+              )}
+              <input
+                value={prodVid}
+                onChange={(e) => setProdVid(e.target.value)}
+                placeholder="Uploaded path or video URL (https://...)"
+                style={{ background: '#fff', border: '1px solid var(--border-light)', borderRadius: 8, padding: '7px 9px', fontSize: '0.78rem' }}
+              />
+              {prodVid && (
+                <div style={{ position: 'relative', borderRadius: 10, overflow: 'hidden', background: '#0b0c10' }}>
+                  <video
+                    src={resolveMediaUrl(prodVid)}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    style={{ width: '100%', maxHeight: 190, display: 'block' }}
+                  />
+                  <button
+                    type="button"
+                    className="wn-btn"
+                    onClick={() => setProdVid('')}
+                    style={{ position: 'absolute', top: 6, right: 6, padding: '3px 8px', fontSize: '0.7rem' }}
+                  >
+                    Remove Video
+                  </button>
+                </div>
+              )}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button type="submit" className="wn-btn wn-btn-brand">
+              <button type="submit" className="wn-btn wn-btn-brand" disabled={uploadingImg || videoUploadPct !== null}>
                 <Plus size={14} /> {editingProdId ? 'Update Product' : 'Save Product'}
               </button>
               {editingProdId && (
-                <button type="button" className="wn-btn" onClick={() => setEditingProdId(null)}>Cancel</button>
+                <button
+                  type="button"
+                  className="wn-btn"
+                  onClick={() => {
+                    setEditingProdId(null);
+                    setProdImg('');
+                    setProdGallery([]);
+                    setProdVid('');
+                  }}
+                >
+                  Cancel
+                </button>
               )}
             </div>
           </form>
@@ -318,11 +472,19 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
             <div style={{ fontWeight: 800 }}>Your Catalog ({myProducts.length})</div>
             {myProducts.map((p) => (
               <div key={p.id} style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 8, borderTop: '1px solid var(--border-light)' }}>
-                <img src={p.imageUrl} alt={p.title} style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover' }} />
+                <div style={{ position: 'relative', width: 44, height: 44, flexShrink: 0 }}>
+                  <img src={resolveMediaUrl(p.imageUrl)} alt={p.title} style={{ width: 44, height: 44, borderRadius: 8, objectFit: 'cover' }} />
+                  {p.videoUrl && (
+                    <span style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', background: 'rgba(0,0,0,0.35)', borderRadius: 8 }}>
+                      <Play size={14} color="#fff" fill="#fff" />
+                    </span>
+                  )}
+                </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{p.title}</div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--muted-light)' }}>
                     {formatMoney(p.priceCents)} · {p.stock} in stock · {p.category}
+                    {p.videoUrl && <span className="tag-pill live" style={{ marginLeft: 6 }}>▶ Video</span>}
                   </div>
                 </div>
                 <button type="button" className="wn-btn" style={{ padding: '4px 9px', fontSize: '0.72rem' }} onClick={() => handleEditProduct(p)}>Edit</button>
@@ -368,11 +530,14 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
             <div className="wn-field">
               <label>Category</label>
               <select value={showCategory} onChange={(e) => setShowCategory(e.target.value)}>
+                <option>Electronics</option>
+                <option>Watches</option>
+                <option>Fashion</option>
+                <option>Gaming</option>
                 <option>Trading Cards</option>
                 <option>Sneakers</option>
                 <option>Vintage</option>
                 <option>Collectibles</option>
-                <option>Electronics</option>
               </select>
             </div>
             <div className="wn-field">

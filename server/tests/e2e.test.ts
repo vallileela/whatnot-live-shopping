@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import http from 'node:http';
 import express from 'express';
 import { Server } from 'socket.io';
 import { io as ioClient } from '../../client/node_modules/socket.io-client/build/esm/index.js';
-import { seedIfEmpty } from '../src/db.ts';
+import { db, seedIfEmpty } from '../src/db.ts';
 import { initRealtime } from '../src/realtime/socketHandlers.ts';
 import { authRouter } from '../src/routes/auth.ts';
 import { createShowsRouter } from '../src/routes/shows.ts';
@@ -13,6 +15,7 @@ import { productsRouter } from '../src/routes/products.ts';
 import { createFeedRouter } from '../src/routes/feed.ts';
 import { cartRouter } from '../src/routes/cart.ts';
 import { createAdminRouter } from '../src/routes/admin.ts';
+import { UPLOADS_DIR, uploadsRouter } from '../src/routes/uploads.ts';
 
 seedIfEmpty();
 
@@ -23,12 +26,14 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
   const ctx = initRealtime(io);
 
   app.use(express.json());
+  app.use('/uploads', express.static(UPLOADS_DIR, { acceptRanges: true }));
   app.use('/api/auth', authRouter);
   app.use('/api/shows', createShowsRouter(ctx));
   app.use('/api/orders', ordersRouter);
   app.use('/api', productsRouter);
   app.use('/api', createFeedRouter(ctx));
   app.use('/api', cartRouter);
+  app.use('/api', uploadsRouter);
   app.use('/api/admin', createAdminRouter(ctx));
 
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -47,6 +52,8 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
     const data = (await res.json().catch(() => ({}))) as T;
     return { status: res.status, data };
   };
+
+  const uploadedFiles: string[] = [];
 
   try {
     // 1. Register Seller + Buyer, and demo-login Admin
@@ -81,22 +88,61 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
     const forbiddenAdmin = await apiCall('/api/admin/stats', { token: buyerToken });
     assert.equal(forbiddenAdmin.status, 403);
 
-    // 3. Seller creates a product
-    const prodRes = await apiCall<{ id: string; stock: number }>('/api/products', {
+    // 3. Seller uploads an image + MP4 demo video from device and creates a product
+    const imgForm = new FormData();
+    imgForm.append('file', new Blob([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], { type: 'image/png' }), 'card.png');
+    const imgUp = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${sellerToken}` },
+      body: imgForm,
+    });
+    assert.equal(imgUp.status, 201);
+    const imgMeta = (await imgUp.json()) as { url: string; kind: string; filename: string };
+    assert.equal(imgMeta.kind, 'image');
+    uploadedFiles.push(imgMeta.filename);
+
+    const mp4Bytes = Buffer.concat([Buffer.from('00000018667479706d703432', 'hex'), Buffer.alloc(64, 1)]);
+    const vidForm = new FormData();
+    vidForm.append('file', new Blob([mp4Bytes], { type: 'video/mp4' }), 'demo.mp4');
+    const vidUp = await fetch(`${baseUrl}/api/uploads`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${sellerToken}` },
+      body: vidForm,
+    });
+    assert.equal(vidUp.status, 201);
+    const vidMeta = (await vidUp.json()) as { url: string; kind: string; filename: string };
+    assert.equal(vidMeta.kind, 'video');
+    uploadedFiles.push(vidMeta.filename);
+
+    // Verify uploaded video streams with HTTP 206 byte-range support
+    const rangeRes = await fetch(`${baseUrl}${vidMeta.url}`, { headers: { Range: 'bytes=0-15' } });
+    assert.equal(rangeRes.status, 206);
+
+    const prodRes = await apiCall<{ id: string; stock: number; videoUrl: string; mediaUrls: string[] }>('/api/products', {
       method: 'POST',
       token: sellerToken,
       body: JSON.stringify({
         title: `E2E Grail Card ${suffix}`,
         description: 'Mint slab',
         category: 'Trading Cards',
+        imageUrl: imgMeta.url,
+        videoUrl: vidMeta.url,
+        mediaUrls: [imgMeta.url],
         priceCents: 2500,
         stock: 3,
       }),
     });
     assert.equal(prodRes.status, 201);
+    assert.equal(prodRes.data.videoUrl, vidMeta.url);
     const productId = prodRes.data.id;
 
-    // 4. Vertical Feed includes the new product, and Buyer can like + comment + follow
+    // 4. Vertical Feed (including Videos filter) includes the new product, and Buyer can like + comment
+    const videosFeedRes = await apiCall<Array<{ targetId: string; videoUrl: string }>>('/api/feed?category=Videos', {
+      token: buyerToken,
+    });
+    assert.equal(videosFeedRes.status, 200);
+    assert.ok(videosFeedRes.data.some((f) => f.targetId === productId && f.videoUrl === vidMeta.url));
+
     const feedRes = await apiCall<Array<{ targetId: string }>>('/api/feed', { token: buyerToken });
     assert.equal(feedRes.status, 200);
     assert.ok(feedRes.data.some((f) => f.targetId === productId));
@@ -241,7 +287,21 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
     assert.equal(adminStats.status, 200);
     assert.ok(adminStats.data.usersCount >= 5);
     assert.ok(adminStats.data.ordersCount >= 1);
+
+    ctx.auctionEngine.forceEnd(showId);
   } finally {
+    db.prepare('DELETE FROM bids WHERE username LIKE ?').run('e2e%');
+    db.prepare('DELETE FROM chat_messages WHERE username LIKE ?').run('e2e%');
+    db.prepare('DELETE FROM feed_comments WHERE username LIKE ?').run('e2e%');
+    db.prepare('DELETE FROM feed_likes WHERE user_id IN (SELECT id FROM users WHERE username LIKE ?)').run('e2e%');
+    db.prepare('DELETE FROM notifications WHERE user_id IN (SELECT id FROM users WHERE username LIKE ?)').run('e2e%');
+    db.prepare('DELETE FROM orders WHERE buyer_name LIKE ? OR seller_name LIKE ?').run('e2e%', 'e2e%');
+    db.prepare('DELETE FROM products WHERE seller_name LIKE ?').run('e2e%');
+    db.prepare('DELETE FROM shows WHERE seller_name LIKE ?').run('e2e%');
+    db.prepare('DELETE FROM users WHERE username LIKE ?').run('e2e%');
+    for (const f of uploadedFiles) {
+      fs.rmSync(path.join(UPLOADS_DIR, f), { force: true });
+    }
     io.close();
     server.close();
   }

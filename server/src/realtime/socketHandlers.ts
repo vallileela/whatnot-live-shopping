@@ -173,6 +173,7 @@ export function initRealtime(io: Server): RoomContext {
         auction: publicState,
         order,
       });
+      io.to('feed:lobby').emit('feed:auction', { showId: ended.showId, auction: null });
 
       pushNotification({
         userId: ended.winnerId,
@@ -199,6 +200,7 @@ export function initRealtime(io: Server): RoomContext {
         auction: publicState,
         order: null,
       });
+      io.to('feed:lobby').emit('feed:auction', { showId: ended.showId, auction: null });
       insertSystemChat(ended.showId, `Auction ended for "${ended.title}" with no bids.`);
     }
 
@@ -217,6 +219,7 @@ export function initRealtime(io: Server): RoomContext {
     if (viewers) {
       viewers.delete(socket.id);
       io.to(`show:${showId}`).emit('show:viewerCount', { showId, viewerCount: viewers.size });
+      io.to('feed:lobby').emit('feed:viewerCount', { showId, viewerCount: viewers.size });
     }
     if (showHosts.get(showId) === socket.id) {
       showHosts.delete(showId);
@@ -226,6 +229,14 @@ export function initRealtime(io: Server): RoomContext {
 
   io.on('connection', (socket) => {
     socket.data.joinedShows = new Set<string>();
+
+    socket.on('feed:subscribe', () => {
+      socket.join('feed:lobby');
+    });
+
+    socket.on('feed:unsubscribe', () => {
+      socket.leave('feed:lobby');
+    });
 
     socket.on('user:register-socket', (payload: { userId?: string }) => {
       if (payload?.userId) {
@@ -246,6 +257,7 @@ export function initRealtime(io: Server): RoomContext {
 
       const viewerCount = getViewerCount(showId);
       io.to(`show:${showId}`).emit('show:viewerCount', { showId, viewerCount });
+      io.to('feed:lobby').emit('feed:viewerCount', { showId, viewerCount });
 
       const recentChat = db
         .prepare('SELECT * FROM chat_messages WHERE show_id = ? ORDER BY created_at ASC LIMIT 100')
@@ -349,6 +361,7 @@ export function initRealtime(io: Server): RoomContext {
           db.prepare("UPDATE listings SET status = 'live' WHERE id = ?").run(listing.id);
 
           io.to(`show:${show.id}`).emit('auction:started', auctionState);
+          io.to('feed:lobby').emit('feed:auction', { showId: show.id, auction: auctionState });
           const updatedListings = db
             .prepare('SELECT * FROM listings WHERE show_id = ? ORDER BY sort_order ASC')
             .all(show.id)
@@ -423,6 +436,7 @@ export function initRealtime(io: Server): RoomContext {
             extended: result.extended,
             lastBidderName: result.auction.highBidderName,
           });
+          io.to('feed:lobby').emit('feed:auction', { showId: show.id, auction: result.auction });
           ack?.({ ok: true });
         } catch (err) {
           ack?.({ ok: false, error: err instanceof Error ? err.message : 'Bid rejected' });
@@ -433,7 +447,7 @@ export function initRealtime(io: Server): RoomContext {
     socket.on(
       'demo:simulate-bid',
       (
-        payload: { showId: string },
+        payload: { showId: string; excludeUserId?: string },
         ack?: (res: { ok: boolean; error?: string }) => void,
       ) => {
         try {
@@ -447,7 +461,10 @@ export function initRealtime(io: Server): RoomContext {
             .prepare("SELECT * FROM users WHERE role = 'buyer' AND id != ? AND is_banned = 0")
             .all(show.sellerId) as Array<Record<string, unknown>>;
           const bots = botCandidates.map(mapUserRow);
-          const bot = bots.find((b) => b.id !== active.highBidderId) ?? bots[0];
+          const bot =
+            bots.find((b) => b.id !== active.highBidderId && b.id !== payload.excludeUserId) ??
+            bots.find((b) => b.id !== active.highBidderId) ??
+            bots[0];
           if (!bot) throw new Error('No demo buyer available.');
 
           const result = auctionEngine.placeBid(
@@ -475,6 +492,7 @@ export function initRealtime(io: Server): RoomContext {
             extended: result.extended,
             lastBidderName: result.auction.highBidderName,
           });
+          io.to('feed:lobby').emit('feed:auction', { showId: show.id, auction: result.auction });
           ack?.({ ok: true });
         } catch (err) {
           ack?.({ ok: false, error: err instanceof Error ? err.message : 'Simulation failed' });

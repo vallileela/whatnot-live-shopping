@@ -288,6 +288,72 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
     assert.ok(adminStats.data.usersCount >= 5);
     assert.ok(adminStats.data.ordersCount >= 1);
 
+    // 8. LiveKit streaming token RBAC & JWT issuance
+    const prevLk = {
+      url: process.env.LIVEKIT_URL,
+      key: process.env.LIVEKIT_API_KEY,
+      secret: process.env.LIVEKIT_API_SECRET,
+    };
+    try {
+      delete process.env.LIVEKIT_URL;
+      delete process.env.LIVEKIT_API_KEY;
+      delete process.env.LIVEKIT_API_SECRET;
+
+      const buyerPublishBlocked = await apiCall<{ error: string }>(`/api/shows/${showId}/video-token`, {
+        method: 'POST',
+        token: buyerToken,
+        body: JSON.stringify({ mode: 'publish' }),
+      });
+      assert.equal(buyerPublishBlocked.status, 403);
+
+      const unconfiguredRes = await apiCall<{ code: string }>(`/api/shows/${showId}/video-token`, {
+        method: 'POST',
+        token: sellerToken,
+        body: JSON.stringify({ mode: 'publish' }),
+      });
+      assert.equal(unconfiguredRes.status, 503);
+      assert.equal(unconfiguredRes.data.code, 'LIVEKIT_NOT_CONFIGURED');
+
+      process.env.LIVEKIT_URL = 'wss://test-shopon.livekit.cloud';
+      process.env.LIVEKIT_API_KEY = 'devkey';
+      process.env.LIVEKIT_API_SECRET = 'secret_for_e2e_unit_test_only_1234567890';
+
+      const hostLk = await apiCall<{ provider: string; role: string; roomId: string; url: string; token: string }>(
+        `/api/shows/${showId}/video-token`,
+        { method: 'POST', token: sellerToken, body: JSON.stringify({ mode: 'publish' }) },
+      );
+      assert.equal(hostLk.status, 200);
+      assert.equal(hostLk.data.provider, 'livekit');
+      assert.equal(hostLk.data.role, 'host');
+      assert.equal(hostLk.data.roomId, `show:${showId}`);
+      const hostClaims = JSON.parse(Buffer.from(hostLk.data.token.split('.')[1], 'base64url').toString('utf8')) as {
+        video: { room: string; canPublish: boolean; canSubscribe: boolean };
+      };
+      assert.equal(hostClaims.video.room, `show:${showId}`);
+      assert.equal(hostClaims.video.canPublish, true);
+      assert.equal(hostClaims.video.canSubscribe, true);
+
+      const viewerLk = await apiCall<{ role: string; token: string }>(`/api/shows/${showId}/video-token`, {
+        method: 'POST',
+        token: buyerToken,
+        body: JSON.stringify({ mode: 'subscribe' }),
+      });
+      assert.equal(viewerLk.status, 200);
+      assert.equal(viewerLk.data.role, 'viewer');
+      const viewerClaims = JSON.parse(Buffer.from(viewerLk.data.token.split('.')[1], 'base64url').toString('utf8')) as {
+        video: { room: string; canPublish: boolean; canSubscribe: boolean };
+      };
+      assert.equal(viewerClaims.video.canPublish, false);
+      assert.equal(viewerClaims.video.canSubscribe, true);
+    } finally {
+      if (prevLk.url !== undefined) process.env.LIVEKIT_URL = prevLk.url;
+      else delete process.env.LIVEKIT_URL;
+      if (prevLk.key !== undefined) process.env.LIVEKIT_API_KEY = prevLk.key;
+      else delete process.env.LIVEKIT_API_KEY;
+      if (prevLk.secret !== undefined) process.env.LIVEKIT_API_SECRET = prevLk.secret;
+      else delete process.env.LIVEKIT_API_SECRET;
+    }
+
     ctx.auctionEngine.forceEnd(showId);
   } finally {
     db.prepare('DELETE FROM bids WHERE username LIKE ?').run('e2e%');

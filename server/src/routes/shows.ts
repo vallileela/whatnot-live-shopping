@@ -218,12 +218,40 @@ export function createShowsRouter(ctx: RoomContext): Router {
   router.post('/:id/video-token', async (req, res) => {
     const row = db.prepare('SELECT * FROM shows WHERE id = ?').get(req.params.id) as Record<string, unknown> | undefined;
     if (!row) return res.status(404).json({ error: 'Show not found' });
+
     const show = mapShowRow(row);
-    const viewer = getOptionalUser(req);
-    const userId = viewer?.id || String(req.body?.userId || 'anonymous');
-    const role = userId === show.sellerId ? 'host' : 'viewer';
-    const token = await videoProvider.createSessionToken(show.id, userId, role);
-    res.json(token);
+    const caller = getOptionalUser(req);
+    const requestedMode = req.body?.mode === 'publish' ? 'publish' : 'subscribe';
+
+    const canPublish = Boolean(caller && (caller.id === show.sellerId || caller.role === 'admin'));
+    if (requestedMode === 'publish' && !canPublish) {
+      return res.status(403).json({
+        error: 'Only the authenticated seller hosting this show can broadcast live video.',
+      });
+    }
+
+    if (!videoProvider.isConfigured()) {
+      return res.status(503).json({
+        error:
+          'Live video streaming is not configured on the server. Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.',
+        code: 'LIVEKIT_NOT_CONFIGURED',
+      });
+    }
+
+    const role: 'host' | 'viewer' = requestedMode === 'publish' && canPublish ? 'host' : 'viewer';
+    const identity = caller
+      ? `${role}-${caller.id}`
+      : `viewer-guest-${uuidv4().slice(0, 8)}`;
+    const displayName = caller ? caller.displayName || caller.username : 'Guest Viewer';
+
+    try {
+      const token = await videoProvider.createSessionToken(show.id, identity, displayName, role);
+      return res.json(token);
+    } catch (err) {
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to generate LiveKit streaming token.',
+      });
+    }
   });
 
   // Backwards-compatible seller helper check

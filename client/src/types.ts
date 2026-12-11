@@ -108,6 +108,17 @@ export interface ShowDetail extends Show {
   bids?: BidRecord[];
 }
 
+export interface VideoSessionToken {
+  provider: 'livekit';
+  configured: boolean;
+  url: string;
+  roomId: string;
+  role: 'host' | 'viewer';
+  identity: string;
+  token: string;
+  expiresAt: number;
+}
+
 export type OrderStatus = 'paid' | 'packed' | 'shipped' | 'delivered';
 
 export interface Order {

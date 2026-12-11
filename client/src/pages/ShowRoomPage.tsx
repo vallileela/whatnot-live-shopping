@@ -8,10 +8,15 @@ import {
   Flame,
   Gavel,
   Gift,
+  Mic,
+  MicOff,
   Play,
+  Radio,
+  RefreshCw,
   Send,
   ShoppingBag,
-  Tv,
+  SwitchCamera,
+  VideoOff,
   Volume2,
   VolumeX,
   X,
@@ -28,7 +33,11 @@ import {
   Show,
   User,
 } from '../types';
-import { LiveVideoHandle, LiveVideoStage } from '../components/LiveVideoStage';
+import {
+  LiveVideoHandle,
+  LiveVideoStage,
+  StreamStatusSnapshot,
+} from '../components/LiveVideoStage';
 import { SwipeToBid } from '../components/SwipeToBid';
 import { StoreSheet } from '../components/StoreSheet';
 
@@ -58,7 +67,15 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [viewerCount, setViewerCount] = useState(0);
   const [hostOnline, setHostOnline] = useState(false);
-  const [broadcastMode, setBroadcastMode] = useState<'off' | 'camera' | 'demo'>('off');
+  const [streamStatus, setStreamStatus] = useState<StreamStatusSnapshot>({
+    mode: 'off',
+    connStatus: 'idle',
+    viewerHasVideo: false,
+    micMuted: false,
+    facingMode: 'user',
+    audioBlocked: false,
+    errorMessage: null,
+  });
   const [muted, setMuted] = useState(false);
   const [following, setFollowing] = useState(false);
   const [chatText, setChatText] = useState('');
@@ -346,8 +363,8 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
         hostOnline={hostOnline}
         muted={muted}
         socket={socket}
-        onBroadcastModeChange={setBroadcastMode}
-        onError={(m) => flashToast(m)}
+        onStatusChange={setStreamStatus}
+        onError={(m) => flashToast(m, 3800)}
       />
       <div className="live-room-scrim" />
 
@@ -384,7 +401,17 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           <span className="pill-live" style={{ padding: '5px 9px', fontSize: '0.72rem' }}>
-            ● {show.status === 'live' ? 'LIVE' : 'PREVIEW'} · <Eye size={11} /> {viewerCount}
+            ●{' '}
+            {streamStatus.connStatus === 'reconnecting'
+              ? 'RECONNECTING'
+              : streamStatus.mode === 'live' || streamStatus.viewerHasVideo
+              ? 'LIVE CAM'
+              : streamStatus.mode === 'preview'
+              ? 'CAM PREVIEW'
+              : show.status === 'live'
+              ? 'LIVE'
+              : 'PREVIEW'}{' '}
+            · <Eye size={11} /> {viewerCount}
           </span>
           <button
             type="button"
@@ -396,6 +423,182 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Live Video Stream Controls & Status Bar (Seller Go Live / Camera Preview / Viewer Connection State) */}
+      {isHost && streamStatus.mode === 'off' && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 7,
+            margin: '6px 12px 0',
+            padding: '10px 12px',
+            borderRadius: 14,
+            background: 'rgba(15, 17, 23, 0.84)',
+            backdropFilter: 'blur(10px)',
+            border: '1px solid rgba(255, 255, 255, 0.16)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <div style={{ minWidth: 0 }}>
+              <div style={{ fontSize: '0.8rem', fontWeight: 800 }}>Broadcast Your Live Camera</div>
+              <div style={{ fontSize: '0.7rem', color: '#cbd5e1' }}>
+                Preview camera & mic before streaming to buyers.
+              </div>
+            </div>
+            <button
+              type="button"
+              className="wn-btn wn-btn-brand"
+              onClick={() => {
+                void videoRef.current?.openPreview().catch(() => {});
+              }}
+              style={{ padding: '9px 13px', fontSize: '0.76rem', flexShrink: 0 }}
+            >
+              <Camera size={15} />
+              Go Live with Camera
+            </button>
+          </div>
+          {streamStatus.errorMessage && (
+            <div style={{ fontSize: '0.72rem', color: '#fca5a5', lineHeight: 1.35 }}>
+              {streamStatus.errorMessage}
+            </div>
+          )}
+        </div>
+      )}
+
+      {isHost && streamStatus.mode === 'preview' && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 7,
+            margin: '6px 12px 0',
+            padding: '10px 12px',
+            borderRadius: 14,
+            background: 'rgba(15, 17, 23, 0.88)',
+            backdropFilter: 'blur(10px)',
+            border: '1px solid rgba(255, 230, 0, 0.45)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 8,
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span style={{ fontSize: '0.76rem', fontWeight: 800, color: '#ffe600' }}>
+              CAMERA PREVIEW — NOT BROADCASTING YET
+            </span>
+            <button
+              type="button"
+              className="wn-btn"
+              onClick={() => {
+                void videoRef.current?.stopStream();
+              }}
+              style={{
+                padding: '4px 10px',
+                fontSize: '0.7rem',
+                background: 'rgba(255,255,255,0.1)',
+                color: '#fff',
+                borderColor: 'rgba(255,255,255,0.2)',
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+          {streamStatus.errorMessage && (
+            <div style={{ fontSize: '0.72rem', color: '#fca5a5' }}>{streamStatus.errorMessage}</div>
+          )}
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            <button
+              type="button"
+              className="wn-btn"
+              onClick={() => {
+                void videoRef.current?.toggleMic();
+              }}
+              style={{
+                padding: '8px 10px',
+                fontSize: '0.74rem',
+                background: 'rgba(255,255,255,0.12)',
+                color: '#fff',
+                borderColor: 'rgba(255,255,255,0.2)',
+              }}
+            >
+              {streamStatus.micMuted ? <MicOff size={14} color="#fca5a5" /> : <Mic size={14} />}
+              {streamStatus.micMuted ? 'Mic Off' : 'Mic On'}
+            </button>
+            <button
+              type="button"
+              className="wn-btn"
+              onClick={() => {
+                void videoRef.current?.switchCamera();
+              }}
+              style={{
+                padding: '8px 10px',
+                fontSize: '0.74rem',
+                background: 'rgba(255,255,255,0.12)',
+                color: '#fff',
+                borderColor: 'rgba(255,255,255,0.2)',
+              }}
+            >
+              <SwitchCamera size={14} />
+              Flip
+            </button>
+            <button
+              type="button"
+              className="wn-btn wn-btn-brand"
+              disabled={streamStatus.connStatus === 'connecting'}
+              onClick={() => {
+                void videoRef.current?.startBroadcast();
+              }}
+              style={{ flex: 1, padding: '9px 12px', fontSize: '0.76rem' }}
+            >
+              <Radio size={14} />
+              {streamStatus.connStatus === 'connecting' ? 'Starting Live...' : 'Start Live Video'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!isHost && !streamStatus.viewerHasVideo && (
+        <div
+          style={{
+            position: 'relative',
+            zIndex: 7,
+            margin: '6px auto 0',
+            maxWidth: 'calc(100% - 24px)',
+            padding: '7px 12px',
+            borderRadius: 999,
+            background: 'rgba(15, 17, 23, 0.8)',
+            border: '1px solid rgba(255,255,255,0.18)',
+            fontSize: '0.74rem',
+            fontWeight: 700,
+            display: 'flex',
+            alignItems: 'center',
+            gap: 8,
+          }}
+        >
+          <span>
+            {streamStatus.connStatus === 'connecting'
+              ? 'Connecting to live stream...'
+              : streamStatus.connStatus === 'reconnecting'
+              ? 'Reconnecting to live stream...'
+              : streamStatus.connStatus === 'error'
+              ? streamStatus.errorMessage || 'Live stream connection failed.'
+              : `Waiting for @${show.sellerName} to go live with camera...`}
+          </span>
+          {streamStatus.connStatus === 'error' && (
+            <button
+              type="button"
+              className="wn-btn wn-btn-brand"
+              onClick={() => videoRef.current?.retryViewerConnect()}
+              style={{ padding: '4px 9px', fontSize: '0.68rem' }}
+            >
+              <RefreshCw size={11} />
+              Retry
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Giveaway Pill */}
       {(giveaway || isHost) && (
@@ -527,7 +730,14 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
             </button>
           )}
 
-          <button type="button" className="rail-btn" onClick={() => setMuted((m) => !m)}>
+          <button
+            type="button"
+            className="rail-btn"
+            onClick={() => {
+              setMuted((m) => !m);
+              void videoRef.current?.unlockAudio();
+            }}
+          >
             <span className="rail-circle">
               {muted ? <VolumeX size={18} /> : <Volume2 size={18} />}
             </span>
@@ -539,34 +749,56 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
               <button
                 type="button"
                 className="rail-btn"
-                onClick={() =>
-                  broadcastMode === 'off'
-                    ? videoRef.current?.startCamera()
-                    : videoRef.current?.stopStream()
-                }
+                onClick={() => {
+                  if (streamStatus.mode === 'off') {
+                    void videoRef.current?.openPreview().catch(() => {});
+                  } else {
+                    void videoRef.current?.stopStream();
+                  }
+                }}
               >
                 <span
                   className="rail-circle"
                   style={{
-                    borderColor: broadcastMode !== 'off' ? '#ef4444' : undefined,
-                    background: broadcastMode !== 'off' ? 'rgba(239,68,68,0.28)' : undefined,
+                    borderColor: streamStatus.mode !== 'off' ? '#ef4444' : undefined,
+                    background: streamStatus.mode !== 'off' ? 'rgba(239,68,68,0.28)' : undefined,
                   }}
                 >
-                  <Camera size={18} color={broadcastMode !== 'off' ? '#fca5a5' : '#ffffff'} />
+                  {streamStatus.mode === 'live' ? (
+                    <VideoOff size={18} color="#fca5a5" />
+                  ) : (
+                    <Camera size={18} color={streamStatus.mode === 'preview' ? '#ffe600' : '#ffffff'} />
+                  )}
                 </span>
-                <span>{broadcastMode === 'off' ? 'Cam Live' : 'Stop'}</span>
+                <span>{streamStatus.mode === 'off' ? 'Go Live' : 'Stop Live'}</span>
               </button>
-              {broadcastMode === 'off' && (
-                <button
-                  type="button"
-                  className="rail-btn"
-                  onClick={() => videoRef.current?.startDemoStream()}
-                >
-                  <span className="rail-circle">
-                    <Tv size={18} color="#ffe600" />
-                  </span>
-                  <span>Studio</span>
-                </button>
+              {streamStatus.mode === 'live' && (
+                <>
+                  <button
+                    type="button"
+                    className="rail-btn"
+                    onClick={() => {
+                      void videoRef.current?.toggleMic();
+                    }}
+                  >
+                    <span className="rail-circle">
+                      {streamStatus.micMuted ? <MicOff size={18} color="#fca5a5" /> : <Mic size={18} />}
+                    </span>
+                    <span>{streamStatus.micMuted ? 'Mic Off' : 'Mic On'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="rail-btn"
+                    onClick={() => {
+                      void videoRef.current?.switchCamera();
+                    }}
+                  >
+                    <span className="rail-circle">
+                      <SwitchCamera size={18} />
+                    </span>
+                    <span>Flip</span>
+                  </button>
+                </>
               )}
             </>
           )}

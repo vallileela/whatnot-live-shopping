@@ -16,6 +16,26 @@ import { cartRouter } from './routes/cart.js';
 import { createAdminRouter } from './routes/admin.js';
 import { UPLOADS_DIR, uploadsRouter } from './routes/uploads.js';
 
+const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+// Load optional .env files cleanly without overriding explicit host environment variables
+for (const envPath of [path.join(SERVER_ROOT, '.env'), path.join(SERVER_ROOT, '..', '.env')]) {
+  if (fs.existsSync(envPath)) {
+    const raw = fs.readFileSync(envPath, 'utf8');
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith('#')) continue;
+      const eq = trimmed.indexOf('=');
+      if (eq <= 0) continue;
+      const key = trimmed.slice(0, eq).trim();
+      const val = trimmed.slice(eq + 1).trim().replace(/^["']|["']$/g, '');
+      if (!(key in process.env)) {
+        process.env[key] = val;
+      }
+    }
+  }
+}
+
 seedIfEmpty();
 
 const app = express();
@@ -28,7 +48,6 @@ const io = new Server(server, {
   },
 });
 
-const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const MEDIA_DIR = path.resolve(SERVER_ROOT, 'assets', 'videos');
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 

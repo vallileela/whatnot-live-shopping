@@ -1,11 +1,44 @@
-import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import {
+  ConnectionState,
+  LocalAudioTrack,
+  LocalTrack,
+  LocalVideoTrack,
+  RemoteParticipant,
+  RemoteTrack,
+  RemoteTrackPublication,
+  Room,
+  RoomEvent,
+  Track,
+  VideoPresets,
+  createLocalAudioTrack,
+  createLocalVideoTrack,
+} from 'livekit-client';
 import { Socket } from 'socket.io-client';
+import { api, resolveMediaUrl } from '../lib/api';
 import { Show } from '../types';
 
+export type StreamMode = 'off' | 'preview' | 'live';
+export type StreamConnStatus = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error';
+
+export interface StreamStatusSnapshot {
+  mode: StreamMode;
+  connStatus: StreamConnStatus;
+  viewerHasVideo: boolean;
+  micMuted: boolean;
+  facingMode: 'user' | 'environment';
+  audioBlocked: boolean;
+  errorMessage: string | null;
+}
+
 export interface LiveVideoHandle {
-  startCamera: () => Promise<void>;
-  startDemoStream: () => void;
-  stopStream: () => void;
+  openPreview: () => Promise<void>;
+  startBroadcast: () => Promise<void>;
+  stopStream: () => Promise<void>;
+  toggleMic: () => Promise<boolean>;
+  switchCamera: () => Promise<void>;
+  retryViewerConnect: () => void;
+  unlockAudio: () => Promise<void>;
 }
 
 interface LiveVideoStageProps {
@@ -14,292 +47,434 @@ interface LiveVideoStageProps {
   hostOnline: boolean;
   muted: boolean;
   socket: Socket;
-  onBroadcastModeChange?: (mode: 'off' | 'camera' | 'demo') => void;
+  onStatusChange?: (status: StreamStatusSnapshot) => void;
   onError?: (message: string) => void;
 }
 
-const ICE_CONFIG: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-};
+function formatPermissionError(err: unknown): string {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const name = err instanceof DOMException ? err.name : '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || /permission/i.test(msg)) {
+    return 'Camera & microphone access was denied. Enable permissions in browser/Android settings and retry.';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || /requested device not found/i.test(msg)) {
+    return 'No camera or microphone found on this device.';
+  }
+  if (name === 'NotReadableError' || /in use|busy/i.test(msg)) {
+    return 'Camera or microphone is already in use by another app.';
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return 'Camera streaming requires a secure context (HTTPS or localhost).';
+  }
+  return msg || 'Unable to start camera preview.';
+}
 
 export const LiveVideoStage = React.forwardRef<LiveVideoHandle, LiveVideoStageProps>(
-  ({ show, isHost, hostOnline, muted, socket, onBroadcastModeChange, onError }, ref) => {
+  ({ show, isHost, hostOnline, muted, socket, onStatusChange, onError }, ref) => {
     const videoRef = useRef<HTMLVideoElement | null>(null);
-    const canvasRef = useRef<HTMLCanvasElement | null>(null);
-    const localStreamRef = useRef<MediaStream | null>(null);
-    const peersRef = useRef<Map<string, RTCPeerConnection>>(new Map());
-    const viewerPeerRef = useRef<RTCPeerConnection | null>(null);
-    const animFrameRef = useRef<number | null>(null);
+    const audioRef = useRef<HTMLAudioElement | null>(null);
 
-    const [broadcastMode, setBroadcastMode] = useState<'off' | 'camera' | 'demo'>('off');
-    const [viewerConnected, setViewerConnected] = useState(false);
+    const roomRef = useRef<Room | null>(null);
+    const localVideoTrackRef = useRef<LocalVideoTrack | null>(null);
+    const localAudioTrackRef = useRef<LocalAudioTrack | null>(null);
+    const remoteVideoTrackRef = useRef<RemoteTrack | null>(null);
+    const remoteAudioTrackRef = useRef<RemoteTrack | null>(null);
 
-    const updateMode = (mode: 'off' | 'camera' | 'demo') => {
-      setBroadcastMode(mode);
-      onBroadcastModeChange?.(mode);
-    };
+    const [mode, setMode] = useState<StreamMode>('off');
+    const [connStatus, setConnStatus] = useState<StreamConnStatus>('idle');
+    const [viewerHasVideo, setViewerHasVideo] = useState(false);
+    const [micMuted, setMicMuted] = useState(false);
+    const [facingMode, setFacingMode] = useState<'user' | 'environment'>('user');
+    const [audioBlocked, setAudioBlocked] = useState(false);
+    const [errorMessage, setErrorMessage] = useState<string | null>(null);
+    const [viewerRetryKey, setViewerRetryKey] = useState(0);
 
-    const cleanupBroadcast = () => {
-      if (animFrameRef.current) {
-        cancelAnimationFrame(animFrameRef.current);
-        animFrameRef.current = null;
+    useEffect(() => {
+      onStatusChange?.({
+        mode,
+        connStatus,
+        viewerHasVideo,
+        micMuted,
+        facingMode,
+        audioBlocked,
+        errorMessage,
+      });
+    }, [mode, connStatus, viewerHasVideo, micMuted, facingMode, audioBlocked, errorMessage, onStatusChange]);
+
+    const attachTrackToEl = useCallback((track: LocalTrack | RemoteTrack, el: HTMLMediaElement | null) => {
+      if (!el) return;
+      track.attach(el);
+    }, []);
+
+    const releaseLocalTracks = useCallback(() => {
+      if (localVideoTrackRef.current) {
+        localVideoTrackRef.current.detach();
+        localVideoTrackRef.current.stop();
+        localVideoTrackRef.current = null;
       }
-      if (localStreamRef.current) {
-        localStreamRef.current.getTracks().forEach((t) => t.stop());
-        localStreamRef.current = null;
+      if (localAudioTrackRef.current) {
+        localAudioTrackRef.current.detach();
+        localAudioTrackRef.current.stop();
+        localAudioTrackRef.current = null;
       }
-      for (const pc of peersRef.current.values()) {
-        pc.close();
-      }
-      peersRef.current.clear();
       if (videoRef.current) {
         videoRef.current.srcObject = null;
       }
-      updateMode('off');
-      socket.emit('rtc:host-stop', { showId: show.id });
-    };
+    }, []);
 
-    const startCamera = async () => {
+    const disconnectRoom = useCallback(async () => {
+      if (remoteVideoTrackRef.current) {
+        remoteVideoTrackRef.current.detach();
+        remoteVideoTrackRef.current = null;
+      }
+      if (remoteAudioTrackRef.current) {
+        remoteAudioTrackRef.current.detach();
+        remoteAudioTrackRef.current = null;
+      }
+      if (roomRef.current) {
+        const current = roomRef.current;
+        roomRef.current = null;
+        await current.disconnect(true).catch(() => {});
+      }
+    }, []);
+
+    const stopStream = useCallback(async () => {
+      await disconnectRoom();
+      releaseLocalTracks();
+      setMode('off');
+      setConnStatus('idle');
+      setViewerHasVideo(false);
+      setMicMuted(false);
+      setErrorMessage(null);
+      if (isHost) {
+        socket.emit('rtc:host-stop', { showId: show.id });
+      }
+    }, [disconnectRoom, isHost, releaseLocalTracks, show.id, socket]);
+
+    const openPreview = useCallback(async () => {
+      if (!isHost) return;
+      setErrorMessage(null);
+
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-        localStreamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
+        // Request camera + microphone permissions cleanly and reuse live tracks for preview -> broadcast
+        let vTrack: LocalVideoTrack;
+        let aTrack: LocalAudioTrack | null = null;
+
+        vTrack = await createLocalVideoTrack({
+          facingMode,
+          resolution: VideoPresets.h720.resolution,
+        });
+
+        try {
+          aTrack = await createLocalAudioTrack({
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true,
+          });
+        } catch (audioErr) {
+          // Proceed if microphone hardware isn't attached, while still flagging if denied outright
+          if (audioErr instanceof DOMException && audioErr.name === 'NotAllowedError') {
+            vTrack.stop();
+            throw audioErr;
+          }
         }
-        updateMode('camera');
+
+        releaseLocalTracks();
+        localVideoTrackRef.current = vTrack;
+        localAudioTrackRef.current = aTrack;
+        setMicMuted(!aTrack);
+
+        if (videoRef.current) {
+          attachTrackToEl(vTrack, videoRef.current);
+        }
+        setMode('preview');
+      } catch (err) {
+        const msg = formatPermissionError(err);
+        setErrorMessage(msg);
+        onError?.(msg);
+        throw err;
+      }
+    }, [attachTrackToEl, facingMode, isHost, onError, releaseLocalTracks]);
+
+    const startBroadcast = useCallback(async () => {
+      if (!isHost) return;
+      setErrorMessage(null);
+
+      if (!localVideoTrackRef.current) {
+        await openPreview();
+      }
+      if (!localVideoTrackRef.current) {
+        return;
+      }
+
+      setConnStatus('connecting');
+      try {
+        const session = await api.getVideoToken(show.id, 'publish');
+        await disconnectRoom();
+
+        const room = new Room({
+          adaptiveStream: true,
+          dynacast: true,
+          reconnectPolicy: {
+            nextRetryDelayInMs: (ctx) => (ctx.retryCount < 6 ? Math.min(8000, 800 * (ctx.retryCount + 1)) : null),
+          },
+        });
+        roomRef.current = room;
+
+        room.on(RoomEvent.Reconnecting, () => {
+          setConnStatus('reconnecting');
+        });
+        room.on(RoomEvent.Reconnected, () => {
+          setConnStatus('connected');
+          setErrorMessage(null);
+        });
+        room.on(RoomEvent.Disconnected, () => {
+          setConnStatus('idle');
+          setMode((curr) => (curr === 'live' ? 'off' : curr));
+          socket.emit('rtc:host-stop', { showId: show.id });
+        });
+
+        await room.connect(session.url, session.token);
+
+        await room.localParticipant.publishTrack(localVideoTrackRef.current, {
+          name: 'camera',
+          simulcast: true,
+        });
+        if (localAudioTrackRef.current) {
+          await room.localParticipant.publishTrack(localAudioTrackRef.current, {
+            name: 'microphone',
+          });
+        }
+
+        setConnStatus('connected');
+        setMode('live');
+        if (show.status !== 'live') {
+          await api.updateShowStatus(show.id, 'live').catch(() => {});
+        }
         socket.emit('rtc:host-ready', { showId: show.id });
-      } catch {
-        onError?.('Camera permission unavailable — starting Demo Stream instead.');
-        startDemoStream();
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Unable to connect LiveKit broadcast.';
+        setConnStatus('error');
+        setErrorMessage(msg);
+        onError?.(msg);
       }
-    };
+    }, [disconnectRoom, isHost, onError, openPreview, show.id, show.status, socket]);
 
-    const startDemoStream = () => {
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      canvas.width = 540;
-      canvas.height = 960;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return;
-
-      let frame = 0;
-      const draw = () => {
-        frame += 1;
-        const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-        grad.addColorStop(0, '#101424');
-        grad.addColorStop(0.5, '#1d1a38');
-        grad.addColorStop(1, '#261a12');
-        ctx.fillStyle = grad;
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-        const r = Math.sin(frame * 0.04) * 22 + 125;
-        ctx.strokeStyle = 'rgba(255, 230, 0, 0.3)';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(canvas.width / 2, canvas.height * 0.42, r, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // Tabletop break mat graphic
-        ctx.fillStyle = 'rgba(255,255,255,0.06)';
-        ctx.strokeStyle = 'rgba(255,230,0,0.45)';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.roundRect(70, canvas.height * 0.25, canvas.width - 140, 290, 22);
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = '#ffe600';
-        ctx.font = '800 26px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('LIVE BREAK TABLE', canvas.width / 2, canvas.height * 0.38);
-
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '700 18px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillText(`@${show.sellerName}`, canvas.width / 2, canvas.height * 0.43);
-
-        ctx.fillStyle = '#94a3b8';
-        ctx.font = '600 14px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.fillText(`${show.category} • ${new Date().toLocaleTimeString()}`, canvas.width / 2, canvas.height * 0.48);
-
-        animFrameRef.current = requestAnimationFrame(draw);
-      };
-      draw();
-
-      const stream = canvas.captureStream(30);
-      localStreamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
+    const toggleMic = useCallback(async (): Promise<boolean> => {
+      const aTrack = localAudioTrackRef.current;
+      if (!aTrack) return true;
+      if (aTrack.isMuted) {
+        await aTrack.unmute();
+        setMicMuted(false);
+        return false;
       }
-      updateMode('demo');
-      socket.emit('rtc:host-ready', { showId: show.id });
-    };
+      await aTrack.mute();
+      setMicMuted(true);
+      return true;
+    }, []);
 
-    useImperativeHandle(ref, () => ({
-      startCamera,
-      startDemoStream,
-      stopStream: cleanupBroadcast,
-    }));
+    const switchCamera = useCallback(async () => {
+      const next = facingMode === 'user' ? 'environment' : 'user';
+      setFacingMode(next);
+      if (localVideoTrackRef.current) {
+        try {
+          await localVideoTrackRef.current.restartTrack({
+            facingMode: next,
+            resolution: VideoPresets.h720.resolution,
+          });
+        } catch (err) {
+          const msg = formatPermissionError(err);
+          onError?.(msg);
+        }
+      }
+    }, [facingMode, onError]);
 
-    // Host WebRTC signaling
+    const unlockAudio = useCallback(async () => {
+      if (roomRef.current) {
+        await roomRef.current.startAudio().catch(() => {});
+        setAudioBlocked(!roomRef.current.canPlaybackAudio);
+      }
+      if (audioRef.current) {
+        audioRef.current.muted = muted;
+        audioRef.current.play().catch(() => {});
+      }
+    }, [muted]);
+
+    // Sync audio element mute state whenever viewer toggles Sound/Mute
+    useEffect(() => {
+      if (audioRef.current) {
+        audioRef.current.muted = isHost || muted;
+        if (!muted && !isHost && audioRef.current.srcObject) {
+          audioRef.current.play().catch(() => {});
+        }
+      }
+      if (!muted && !isHost && roomRef.current) {
+        roomRef.current.startAudio().catch(() => {});
+      }
+    }, [isHost, muted]);
+
+    // Host cleanup on unmount or navigation away
     useEffect(() => {
       if (!isHost) return;
-
-      const handleWatcherJoin = async (payload: { showId: string; watcherSocketId: string }) => {
-        if (payload.showId !== show.id || !localStreamRef.current) return;
-        const pc = new RTCPeerConnection(ICE_CONFIG);
-        peersRef.current.set(payload.watcherSocketId, pc);
-
-        localStreamRef.current.getTracks().forEach((track) => {
-          pc.addTrack(track, localStreamRef.current!);
-        });
-
-        pc.onicecandidate = (e) => {
-          if (e.candidate) {
-            socket.emit('rtc:ice-candidate', {
-              targetSocketId: payload.watcherSocketId,
-              candidate: e.candidate,
-            });
-          }
-        };
-
-        const offer = await pc.createOffer();
-        await pc.setLocalDescription(offer);
-        socket.emit('rtc:offer', {
-          targetSocketId: payload.watcherSocketId,
-          sdp: pc.localDescription,
-        });
-      };
-
-      const handleAnswer = async (payload: { fromSocketId: string; sdp: RTCSessionDescriptionInit }) => {
-        const pc = peersRef.current.get(payload.fromSocketId);
-        if (pc && !pc.currentRemoteDescription) {
-          await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-        }
-      };
-
-      const handleIce = async (payload: { fromSocketId: string; candidate: RTCIceCandidateInit }) => {
-        const pc = peersRef.current.get(payload.fromSocketId);
-        if (pc && payload.candidate) {
-          await pc.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
-        }
-      };
-
-      socket.on('rtc:watcher-join', handleWatcherJoin);
-      socket.on('rtc:answer', handleAnswer);
-      socket.on('rtc:ice-candidate', handleIce);
-
       return () => {
-        socket.off('rtc:watcher-join', handleWatcherJoin);
-        socket.off('rtc:answer', handleAnswer);
-        socket.off('rtc:ice-candidate', handleIce);
-        cleanupBroadcast();
+        void stopStream();
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [isHost, show.id, socket]);
+    }, [isHost, show.id]);
 
-    // Viewer WebRTC signaling
+    // Viewer: join LiveKit room and subscribe cleanly to live host video + audio tracks
     useEffect(() => {
       if (isHost) return;
+      let cancelled = false;
 
-      const requestStream = () => {
-        socket.emit('rtc:watcher-join', { showId: show.id });
-      };
-
-      const handleHostOnline = (payload: { showId: string }) => {
-        if (payload.showId === show.id) requestStream();
-      };
-
-      const handleHostOffline = (payload: { showId: string }) => {
-        if (payload.showId !== show.id) return;
-        viewerPeerRef.current?.close();
-        viewerPeerRef.current = null;
-        if (videoRef.current) videoRef.current.srcObject = null;
-        setViewerConnected(false);
-      };
-
-      const handleOffer = async (payload: { fromSocketId: string; sdp: RTCSessionDescriptionInit }) => {
-        viewerPeerRef.current?.close();
-        const pc = new RTCPeerConnection(ICE_CONFIG);
-        viewerPeerRef.current = pc;
-
-        pc.ontrack = (e) => {
-          if (videoRef.current && e.streams[0]) {
-            videoRef.current.srcObject = e.streams[0];
-            setViewerConnected(true);
-          }
-        };
-
-        pc.onicecandidate = (e) => {
-          if (e.candidate) {
-            socket.emit('rtc:ice-candidate', {
-              targetSocketId: payload.fromSocketId,
-              candidate: e.candidate,
-            });
-          }
-        };
-
-        await pc.setRemoteDescription(new RTCSessionDescription(payload.sdp));
-        const answer = await pc.createAnswer();
-        await pc.setLocalDescription(answer);
-        socket.emit('rtc:answer', {
-          targetSocketId: payload.fromSocketId,
-          sdp: pc.localDescription,
+      const syncSubscribedTracksFromRoom = (room: Room) => {
+        let foundVideo = false;
+        room.remoteParticipants.forEach((participant: RemoteParticipant) => {
+          participant.trackPublications.forEach((pub: RemoteTrackPublication) => {
+            if (pub.isSubscribed && pub.track) {
+              if (pub.track.kind === Track.Kind.Video) {
+                remoteVideoTrackRef.current = pub.track;
+                attachTrackToEl(pub.track, videoRef.current);
+                foundVideo = true;
+              } else if (pub.track.kind === Track.Kind.Audio) {
+                remoteAudioTrackRef.current = pub.track;
+                attachTrackToEl(pub.track, audioRef.current);
+              }
+            }
+          });
         });
+        setViewerHasVideo(foundVideo);
       };
 
-      const handleIce = async (payload: { candidate: RTCIceCandidateInit }) => {
-        if (viewerPeerRef.current && payload.candidate) {
-          await viewerPeerRef.current.addIceCandidate(new RTCIceCandidate(payload.candidate)).catch(() => {});
+      const connectViewer = async () => {
+        setConnStatus('connecting');
+        setErrorMessage(null);
+        setViewerHasVideo(false);
+
+        try {
+          const session = await api.getVideoToken(show.id, 'subscribe');
+          if (cancelled) return;
+
+          await disconnectRoom();
+          const room = new Room({
+            adaptiveStream: true,
+            dynacast: true,
+            reconnectPolicy: {
+              nextRetryDelayInMs: (ctx) => (ctx.retryCount < 6 ? Math.min(8000, 800 * (ctx.retryCount + 1)) : null),
+            },
+          });
+          roomRef.current = room;
+
+          room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack) => {
+            if (cancelled) return;
+            if (track.kind === Track.Kind.Video) {
+              remoteVideoTrackRef.current = track;
+              attachTrackToEl(track, videoRef.current);
+              setViewerHasVideo(true);
+            } else if (track.kind === Track.Kind.Audio) {
+              remoteAudioTrackRef.current = track;
+              attachTrackToEl(track, audioRef.current);
+              if (audioRef.current) {
+                audioRef.current.muted = muted;
+                audioRef.current.play().catch(() => {});
+              }
+            }
+          });
+
+          room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => {
+            track.detach();
+            if (track.kind === Track.Kind.Video) {
+              if (remoteVideoTrackRef.current === track) remoteVideoTrackRef.current = null;
+              syncSubscribedTracksFromRoom(room);
+            } else if (track.kind === Track.Kind.Audio) {
+              if (remoteAudioTrackRef.current === track) remoteAudioTrackRef.current = null;
+            }
+          });
+
+          room.on(RoomEvent.AudioPlaybackStatusChanged, () => {
+            setAudioBlocked(!room.canPlaybackAudio);
+          });
+
+          room.on(RoomEvent.Reconnecting, () => setConnStatus('reconnecting'));
+          room.on(RoomEvent.Reconnected, () => {
+            setConnStatus('connected');
+            setErrorMessage(null);
+            syncSubscribedTracksFromRoom(room);
+          });
+          room.on(RoomEvent.ConnectionStateChanged, (state: ConnectionState) => {
+            if (state === ConnectionState.Disconnected && !cancelled) {
+              setConnStatus('idle');
+              setViewerHasVideo(false);
+            }
+          });
+
+          await room.connect(session.url, session.token);
+          if (cancelled) {
+            await room.disconnect(true).catch(() => {});
+            return;
+          }
+
+          setConnStatus('connected');
+          setAudioBlocked(!room.canPlaybackAudio);
+          syncSubscribedTracksFromRoom(room);
+        } catch (err) {
+          if (cancelled) return;
+          setConnStatus('error');
+          setViewerHasVideo(false);
+          setErrorMessage(err instanceof Error ? err.message : 'Unable to connect to live video.');
         }
       };
 
-      socket.on('rtc:host-online', handleHostOnline);
-      socket.on('rtc:host-offline', handleHostOffline);
-      socket.on('rtc:offer', handleOffer);
-      socket.on('rtc:ice-candidate', handleIce);
-
-      if (hostOnline) requestStream();
+      void connectViewer();
 
       return () => {
-        socket.off('rtc:host-online', handleHostOnline);
-        socket.off('rtc:host-offline', handleHostOffline);
-        socket.off('rtc:offer', handleOffer);
-        socket.off('rtc:ice-candidate', handleIce);
-        viewerPeerRef.current?.close();
-        viewerPeerRef.current = null;
+        cancelled = true;
+        void disconnectRoom();
       };
-    }, [hostOnline, isHost, show.id, socket]);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [attachTrackToEl, disconnectRoom, isHost, show.id, viewerRetryKey]);
 
-    const hasActiveVideo = broadcastMode !== 'off' || viewerConnected;
+    // Auto-reconnect viewer when host comes online if viewer wasn't connected
+    useEffect(() => {
+      if (!isHost && hostOnline && (connStatus === 'error' || connStatus === 'idle')) {
+        setViewerRetryKey((k) => k + 1);
+      }
+    }, [connStatus, hostOnline, isHost]);
+
+    useImperativeHandle(ref, () => ({
+      openPreview,
+      startBroadcast,
+      stopStream,
+      toggleMic,
+      switchCamera,
+      retryViewerConnect: () => setViewerRetryKey((k) => k + 1),
+      unlockAudio,
+    }));
+
+    const showLiveVideoElement = isHost ? mode === 'preview' || mode === 'live' : viewerHasVideo;
 
     return (
       <div className="live-video-bg">
-        <canvas ref={canvasRef} style={{ display: 'none' }} />
+        <audio ref={audioRef} autoPlay playsInline muted={isHost || muted} style={{ display: 'none' }} />
         <video
           ref={videoRef}
           autoPlay
           playsInline
           muted={isHost || muted}
-          style={{ display: hasActiveVideo ? 'block' : 'none' }}
+          style={{
+            display: showLiveVideoElement ? 'block' : 'none',
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            transform: isHost && facingMode === 'user' ? 'scaleX(-1)' : undefined,
+          }}
         />
-        {!hasActiveVideo && (
-          show.videoUrl ? (
-            <video
-              src={show.videoUrl}
-              poster={show.thumbnailUrl}
-              autoPlay
-              loop
-              playsInline
-              muted={muted}
-              style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.82)' }}
-            />
-          ) : (
-            <img
-              src={show.thumbnailUrl}
-              alt={show.title}
-              style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.75)' }}
-            />
-          )
+        {!showLiveVideoElement && (
+          <img
+            src={resolveMediaUrl(show.thumbnailUrl)}
+            alt={show.title}
+            style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.58)' }}
+          />
         )}
       </div>
     );

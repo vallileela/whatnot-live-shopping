@@ -17,6 +17,7 @@ import {
   ShowDetail,
   User,
   UserRole,
+  VideoSessionToken,
 } from '../types';
 
 const TOKEN_STORAGE_KEY = 'shopon_auth_token';
@@ -225,6 +226,11 @@ export const api = {
     request<Show>(`/api/shows/${showId}/status`, {
       method: 'POST',
       body: JSON.stringify({ status }),
+    }),
+  getVideoToken: (showId: string, mode: 'publish' | 'subscribe') =>
+    request<VideoSessionToken>(`/api/shows/${showId}/video-token`, {
+      method: 'POST',
+      body: JSON.stringify({ mode }),
     }),
   addListing: (
     showId: string,

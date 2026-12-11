@@ -253,7 +253,10 @@ export const LiveVideoStage = React.forwardRef<LiveVideoHandle, LiveVideoStagePr
         }
         socket.emit('rtc:host-ready', { showId: show.id });
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Unable to connect LiveKit broadcast.';
+        const raw = err instanceof Error ? err.message : 'Unable to connect LiveKit broadcast.';
+        const msg = /invalid token|401/i.test(raw)
+          ? 'LiveKit rejected the token (401 invalid token). Verify LIVEKIT_API_KEY and LIVEKIT_API_SECRET match on your backend.'
+          : raw;
         setConnStatus('error');
         setErrorMessage(msg);
         onError?.(msg);
@@ -419,9 +422,13 @@ export const LiveVideoStage = React.forwardRef<LiveVideoHandle, LiveVideoStagePr
           syncSubscribedTracksFromRoom(room);
         } catch (err) {
           if (cancelled) return;
+          const raw = err instanceof Error ? err.message : 'Unable to connect to live video.';
+          const friendly = /invalid token|401/i.test(raw)
+            ? 'LiveKit rejected the token (401 invalid token). Verify LIVEKIT_API_KEY and LIVEKIT_API_SECRET match on your backend.'
+            : raw;
           setConnStatus('error');
           setViewerHasVideo(false);
-          setErrorMessage(err instanceof Error ? err.message : 'Unable to connect to live video.');
+          setErrorMessage(friendly);
         }
       };
 

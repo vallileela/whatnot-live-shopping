@@ -23,11 +23,15 @@ export interface VideoProvider {
 
 const TOKEN_TTL_SECONDS = 15 * 60; // Short-lived 15-minute access token
 
+function cleanEnv(val: string | undefined): string {
+  return (val || '').trim().replace(/^["']|["']$/g, '').trim();
+}
+
 export class LiveKitVideoProvider implements VideoProvider {
   private getConfig(): { url: string; apiKey: string; apiSecret: string } | null {
-    const url = process.env.LIVEKIT_URL?.trim() || '';
-    const apiKey = process.env.LIVEKIT_API_KEY?.trim() || '';
-    const apiSecret = process.env.LIVEKIT_API_SECRET?.trim() || '';
+    const url = cleanEnv(process.env.LIVEKIT_URL);
+    const apiKey = cleanEnv(process.env.LIVEKIT_API_KEY);
+    const apiSecret = cleanEnv(process.env.LIVEKIT_API_SECRET);
     if (!url || !apiKey || !apiSecret) {
       return null;
     }

@@ -87,7 +87,7 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
             description: s.description,
             category: s.category,
             imageUrl: s.thumbnailUrl,
-            videoUrl: s.videoUrl || '/media/demo-1.mp4',
+            videoUrl: s.videoUrl || '/media/show-pokemon-breaks.mp4',
             priceCents: s.activeAuction?.currentBidCents ?? 100,
             isLive: s.status === 'live',
             showStatus: s.status,

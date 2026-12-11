@@ -316,7 +316,7 @@ export function seedIfEmpty(): void {
       'Ripping Japanese 151 & auctioning graded slabs all night. Fast shipping, $1 starts!',
       'live',
       'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=900&q=80',
-      '/media/demo-1.mp4',
+      '/media/show-pokemon-breaks.mp4',
       now - 1800_000,
       now - 1800_000,
     );
@@ -330,7 +330,7 @@ export function seedIfEmpty(): void {
       'Size 9-12 heat starting at $25. 15s sudden death timers—be ready!',
       'live',
       'https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=900&q=80',
-      '/media/demo-2.mp4',
+      '/media/show-sneaker-steals.mp4',
       now - 900_000,
       now - 900_000,
     );
@@ -344,7 +344,7 @@ export function seedIfEmpty(): void {
       'Curated 90s thrift finds, all authenticated single stitch.',
       'upcoming',
       'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&w=900&q=80',
-      '/media/demo-3.mp4',
+      '/media/show-vintage-tees.mp4',
       now + 3600_000,
       null,
     );
@@ -385,17 +385,7 @@ export function seedIfEmpty(): void {
     }
   }
 
-  // Replace any broken external sample video URLs or empty demo product URLs with reliable local /media/demo-*.mp4 assets
-  db.prepare("UPDATE shows SET video_url = '/media/demo-1.mp4' WHERE id = 'show-pokemon-breaks' AND (video_url = '' OR video_url LIKE '%commondatastorage%')").run();
-  db.prepare("UPDATE shows SET video_url = '/media/demo-2.mp4' WHERE id = 'show-sneaker-steals' AND (video_url = '' OR video_url LIKE '%commondatastorage%')").run();
-  db.prepare("UPDATE shows SET video_url = '/media/demo-3.mp4' WHERE id = 'show-vintage-tees' AND (video_url = '' OR video_url LIKE '%commondatastorage%')").run();
-  db.prepare("UPDATE shows SET video_url = '/media/demo-1.mp4' WHERE video_url = '' OR video_url LIKE '%commondatastorage%'").run();
-  db.prepare("UPDATE products SET video_url = '/media/demo-1.mp4' WHERE video_url LIKE '%ForBiggerJoy%' OR video_url LIKE '%ForBiggerBlazes%' OR (id = 'prod-6' AND (video_url = '' OR video_url LIKE '%commondatastorage%'))").run();
-  db.prepare("UPDATE products SET video_url = '/media/demo-2.mp4' WHERE video_url LIKE '%ForBiggerEscapes%' OR video_url LIKE '%ForBiggerMeltdowns%'").run();
-  db.prepare("UPDATE products SET video_url = '/media/demo-3.mp4' WHERE video_url LIKE '%ForBiggerFun%' OR (id = 'prod-3' AND (video_url = '' OR video_url LIKE '%commondatastorage%'))").run();
-  db.prepare("UPDATE products SET video_url = '/media/demo-2.mp4' WHERE video_url LIKE '%commondatastorage%'").run();
-
-  // Ensure a live Electronics & Watches show exists
+  // Ensure live Electronics & Gaming shows exist
   db.prepare(`
     INSERT OR IGNORE INTO shows (id, seller_id, seller_name, title, category, description, status, thumbnail_url, video_url, scheduled_at, started_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -408,36 +398,75 @@ export function seedIfEmpty(): void {
     'Unboxing sealed audio gear, luxury watches & gaming accessories live!',
     'live',
     'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=900&q=80',
-    '/media/demo-3.mp4',
+    '/media/show-tech-watches.mp4',
     now - 600_000,
     now - 600_000,
   );
 
-  // Seed diverse multi-category products (Electronics, Watches, Fashion, Gaming, Collectibles, Vintage, Cards, Sneakers)
+  db.prepare(`
+    INSERT OR IGNORE INTO shows (id, seller_id, seller_name, title, category, description, status, thumbnail_url, video_url, scheduled_at, started_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    'show-gaming-setup',
+    'user-seller-1',
+    'cardvault_live',
+    'Pro Gaming Peripherals, Custom Keyboards & Consoles',
+    'Gaming',
+    'Sound-testing custom keyboards, wireless controllers & desk gear live!',
+    'live',
+    'https://images.unsplash.com/photo-1593305841991-05c297ba4575?auto=format&fit=crop&w=900&q=80',
+    '/media/show-gaming-setup.mp4',
+    now - 450_000,
+    now - 450_000,
+  );
+
+  // Seed diverse multi-category products (24 products across 8 categories with bespoke demo MP4s)
   const insertProduct = db.prepare(`
     INSERT OR IGNORE INTO products (id, seller_id, seller_name, title, description, category, image_url, video_url, media_urls, price_cents, stock, is_active, created_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
   `);
 
   const seedProducts: Array<[string, string, string, string, string, string, string, string, string, number, number, number]> = [
-    ['prod-1', 'user-seller-1', 'cardvault_live', 'Charizard ex SAR #201 - PSA 10 Gem Mint', 'Graded PSA 10 Gem Mint slab. Ships insured in protective sleeve.', 'Trading Cards', 'https://images.unsplash.com/photo-1628968434441-d9c1c66dcde7?auto=format&fit=crop&w=800&q=80', '/media/demo-1.mp4', '["https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=800&q=80"]', 24500, 2, now - 500_000],
-    ['prod-2', 'user-seller-1', 'cardvault_live', 'Japanese 151 Booster Box (Factory Sealed)', 'Authentic factory-sealed Scarlet & Violet 151 Japanese booster box.', 'Trading Cards', 'https://images.unsplash.com/photo-1607853202273-797f1c22a38e?auto=format&fit=crop&w=800&q=80', '/media/demo-2.mp4', '[]', 8900, 6, now - 450_000],
-    ['prod-3', 'user-seller-1', 'cardvault_live', 'Ultra Pro Magnetic One-Touch 35pt (5-Pack)', 'UV-protected magnetic card holders for graded-quality display.', 'Collectibles', 'https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=800&q=80', '/media/demo-3.mp4', '[]', 1400, 12, now - 400_000],
-    ['prod-4', 'user-seller-2', 'kicks_plug_nyc', 'Jordan 1 Retro High OG "Lost & Found" Sz 10.5', 'Deadstock OG all, authenticated via multi-point inspection.', 'Sneakers', 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=800&q=80', '/media/demo-2.mp4', '["https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=800&q=80"]', 36000, 1, now - 350_000],
-    ['prod-5', 'user-seller-2', 'kicks_plug_nyc', 'Nike Dunk Low "Panda" Sz 9.5', 'Brand new in box, next-day shipping from NYC.', 'Sneakers', 'https://images.unsplash.com/photo-1600185365926-3a2ce3cdb9eb?auto=format&fit=crop&w=800&q=80', '/media/demo-3.mp4', '[]', 11500, 5, now - 300_000],
-    ['prod-6', 'user-seller-1', 'cardvault_live', '1997 Vintage Single-Stitch Tour Tee (Large)', 'Sun-faded heavyweight cotton, authentic single-stitch hem.', 'Vintage', 'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&w=800&q=80', '/media/demo-1.mp4', '[]', 6800, 3, now - 250_000],
-    ['prod-7', 'user-seller-2', 'kicks_plug_nyc', 'Sony WH-1000XM5 Wireless ANC Headphones', 'Studio-grade noise cancellation, sealed box with warranty.', 'Electronics', 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80', '/media/demo-1.mp4', '["https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&w=800&q=80"]', 29900, 7, now - 220_000],
-    ['prod-8', 'user-seller-2', 'kicks_plug_nyc', 'Chronograph Minimalist Steel Watch 40mm', 'Sapphire crystal, Japanese quartz movement, 5ATM water resistant.', 'Watches', 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80', '/media/demo-2.mp4', '["https://images.unsplash.com/photo-1524805444758-089113d48a6d?auto=format&fit=crop&w=800&q=80"]', 18500, 4, now - 200_000],
-    ['prod-9', 'user-seller-1', 'cardvault_live', 'Mechanical RGB 75% Gaming Keyboard', 'Hot-swappable tactile switches, aluminum frame, USB-C coiled cable.', 'Gaming', 'https://images.unsplash.com/photo-1595225476474-87563907a212?auto=format&fit=crop&w=800&q=80', '/media/demo-3.mp4', '[]', 12900, 9, now - 180_000],
-    ['prod-10', 'user-seller-2', 'kicks_plug_nyc', 'Oversized Heavyweight Streetwear Hoodie', '480gsm French terry cotton, boxy dropped-shoulder fit.', 'Fashion', 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=800&q=80', '/media/demo-2.mp4', '[]', 7900, 10, now - 160_000],
-    ['prod-11', 'user-seller-1', 'cardvault_live', 'Retro Polaroid Instant Film Camera (Mint)', 'Tested & working vintage instant camera with fresh film pack.', 'Electronics', 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?auto=format&fit=crop&w=800&q=80', '/media/demo-1.mp4', '[]', 14500, 3, now - 140_000],
-    ['prod-12', 'user-seller-2', 'kicks_plug_nyc', 'Titanium Smartwatch Ultra GPS 49mm', 'AMOLED always-on display, dual-frequency GPS, sport band included.', 'Watches', 'https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=800&q=80', '/media/demo-3.mp4', '[]', 42000, 5, now - 120_000],
-    ['prod-13', 'user-seller-1', 'cardvault_live', 'Limited Edition Vinyl Art Toy Figure (6-Inch)', 'Numbered designer collectible figure in sealed display box.', 'Collectibles', 'https://images.unsplash.com/photo-1566576912321-d58ddd7a6088?auto=format&fit=crop&w=800&q=80', '/media/demo-2.mp4', '[]', 9500, 6, now - 100_000],
-    ['prod-14', 'user-seller-2', 'kicks_plug_nyc', 'Polarized Aviator Metal Sunglasses', 'UV400 polarized lenses, spring hinges, leather travel case included.', 'Fashion', 'https://images.unsplash.com/photo-1572635196237-14b3f281503f?auto=format&fit=crop&w=800&q=80', '/media/demo-1.mp4', '[]', 5400, 14, now - 80_000],
-    ['prod-15', 'user-seller-1', 'cardvault_live', 'Wireless Pro Gaming Controller + Charging Dock', 'Hall-effect thumbsticks, 1000Hz polling, customizable rear paddles.', 'Gaming', 'https://images.unsplash.com/photo-1592840496694-26d035b52b48?auto=format&fit=crop&w=800&q=80', '/media/demo-3.mp4', '[]', 8400, 8, now - 60_000],
+    ['prod-1', 'user-seller-1', 'cardvault_live', 'Charizard ex SAR #201 - PSA 10 Gem Mint', 'Graded PSA 10 Gem Mint slab. Ships insured in protective sleeve.', 'Trading Cards', 'https://images.unsplash.com/photo-1628968434441-d9c1c66dcde7?auto=format&fit=crop&w=800&q=80', '/media/prod-1.mp4', '["https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=800&q=80"]', 24500, 2, now - 500_000],
+    ['prod-2', 'user-seller-1', 'cardvault_live', 'Japanese 151 Booster Box (Factory Sealed)', 'Authentic factory-sealed Scarlet & Violet 151 Japanese booster box.', 'Trading Cards', 'https://images.unsplash.com/photo-1607853202273-797f1c22a38e?auto=format&fit=crop&w=800&q=80', '/media/prod-2.mp4', '[]', 8900, 6, now - 450_000],
+    ['prod-3', 'user-seller-1', 'cardvault_live', 'Ultra Pro Magnetic One-Touch 35pt (5-Pack)', 'UV-protected magnetic card holders for graded-quality display.', 'Collectibles', 'https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=800&q=80', '/media/prod-3.mp4', '[]', 1400, 12, now - 400_000],
+    ['prod-4', 'user-seller-2', 'kicks_plug_nyc', 'Jordan 1 Retro High OG "Lost & Found" Sz 10.5', 'Deadstock OG all, authenticated via multi-point inspection.', 'Sneakers', 'https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=800&q=80', '/media/prod-4.mp4', '["https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=800&q=80"]', 36000, 1, now - 350_000],
+    ['prod-5', 'user-seller-2', 'kicks_plug_nyc', 'Nike Dunk Low "Panda" Sz 9.5', 'Brand new in box, next-day shipping from NYC.', 'Sneakers', 'https://images.unsplash.com/photo-1600185365926-3a2ce3cdb9eb?auto=format&fit=crop&w=800&q=80', '/media/prod-5.mp4', '[]', 11500, 5, now - 300_000],
+    ['prod-6', 'user-seller-1', 'cardvault_live', '1997 Vintage Single-Stitch Tour Tee (Large)', 'Sun-faded heavyweight cotton, authentic single-stitch hem.', 'Vintage', 'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&w=800&q=80', '/media/prod-6.mp4', '[]', 6800, 3, now - 250_000],
+    ['prod-7', 'user-seller-2', 'kicks_plug_nyc', 'Sony WH-1000XM5 Wireless ANC Headphones', 'Studio-grade noise cancellation, sealed box with warranty.', 'Electronics', 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=800&q=80', '/media/prod-7.mp4', '["https://images.unsplash.com/photo-1583394838336-acd977736f90?auto=format&fit=crop&w=800&q=80"]', 29900, 7, now - 220_000],
+    ['prod-8', 'user-seller-2', 'kicks_plug_nyc', 'Chronograph Minimalist Steel Watch 40mm', 'Sapphire crystal, Japanese quartz movement, 5ATM water resistant.', 'Watches', 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=800&q=80', '/media/prod-8.mp4', '["https://images.unsplash.com/photo-1524805444758-089113d48a6d?auto=format&fit=crop&w=800&q=80"]', 18500, 4, now - 200_000],
+    ['prod-9', 'user-seller-1', 'cardvault_live', 'Mechanical RGB 75% Gaming Keyboard', 'Hot-swappable tactile switches, aluminum frame, USB-C coiled cable.', 'Gaming', 'https://images.unsplash.com/photo-1595225476474-87563907a212?auto=format&fit=crop&w=800&q=80', '/media/prod-9.mp4', '[]', 12900, 9, now - 180_000],
+    ['prod-10', 'user-seller-2', 'kicks_plug_nyc', 'Oversized Heavyweight Streetwear Hoodie', '480gsm French terry cotton, boxy dropped-shoulder fit.', 'Fashion', 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=800&q=80', '/media/prod-10.mp4', '[]', 7900, 10, now - 160_000],
+    ['prod-11', 'user-seller-1', 'cardvault_live', 'Retro Polaroid Instant Film Camera (Mint)', 'Tested & working vintage instant camera with fresh film pack.', 'Electronics', 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?auto=format&fit=crop&w=800&q=80', '/media/prod-11.mp4', '[]', 14500, 3, now - 140_000],
+    ['prod-12', 'user-seller-2', 'kicks_plug_nyc', 'Titanium Smartwatch Ultra GPS 49mm', 'AMOLED always-on display, dual-frequency GPS, sport band included.', 'Watches', 'https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=800&q=80', '/media/prod-12.mp4', '[]', 42000, 5, now - 120_000],
+    ['prod-13', 'user-seller-1', 'cardvault_live', 'Limited Edition Vinyl Art Toy Figure (6-Inch)', 'Numbered designer collectible figure in sealed display box.', 'Collectibles', 'https://images.unsplash.com/photo-1566576912321-d58ddd7a6088?auto=format&fit=crop&w=800&q=80', '/media/prod-13.mp4', '[]', 9500, 6, now - 100_000],
+    ['prod-14', 'user-seller-2', 'kicks_plug_nyc', 'Polarized Aviator Metal Sunglasses', 'UV400 polarized lenses, spring hinges, leather travel case included.', 'Fashion', 'https://images.unsplash.com/photo-1572635196237-14b3f281503f?auto=format&fit=crop&w=800&q=80', '/media/prod-14.mp4', '[]', 5400, 14, now - 80_000],
+    ['prod-15', 'user-seller-1', 'cardvault_live', 'Wireless Pro Gaming Controller + Charging Dock', 'Hall-effect thumbsticks, 1000Hz polling, customizable rear paddles.', 'Gaming', 'https://images.unsplash.com/photo-1592840496694-26d035b52b48?auto=format&fit=crop&w=800&q=80', '/media/prod-15.mp4', '[]', 8400, 8, now - 60_000],
+    ['prod-16', 'user-seller-2', 'kicks_plug_nyc', 'Air Jordan 4 Retro "Military Black" Sz 10', 'Brand new deadstock pair with original box & verification tag.', 'Sneakers', 'https://images.unsplash.com/photo-1584735935682-2f2b69dff9d2?auto=format&fit=crop&w=800&q=80', '/media/prod-16.mp4', '[]', 31000, 3, now - 55_000],
+    ['prod-17', 'user-seller-1', 'cardvault_live', 'Umbreon VMAX Alt Art #215 - CGC 10 Pristine', 'Evolving Skies grail slab in UV-protected sleeve.', 'Trading Cards', 'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=800&q=80', '/media/prod-17.mp4', '[]', 69000, 1, now - 50_000],
+    ['prod-18', 'user-seller-2', 'kicks_plug_nyc', 'Marshall Emberton II Bluetooth Speaker', '30+ hours playtime, 360-degree true stereophonic sound, IP67.', 'Electronics', 'https://images.unsplash.com/photo-1608043152269-423dbba4e7e1?auto=format&fit=crop&w=800&q=80', '/media/prod-18.mp4', '[]', 14900, 6, now - 45_000],
+    ['prod-19', 'user-seller-1', 'cardvault_live', 'Vintage 1994 Chicago Championship Snapback', 'Unworn 90s deadstock wool cap with green undervisor.', 'Vintage', 'https://images.unsplash.com/photo-1588850561407-ed78c282e89b?auto=format&fit=crop&w=800&q=80', '/media/prod-19.mp4', '[]', 5800, 4, now - 40_000],
+    ['prod-20', 'user-seller-2', 'kicks_plug_nyc', 'Diver Automatic Ceramic Bezel Watch 42mm', '200m water resistance, luminous dial, stainless bracelet.', 'Watches', 'https://images.unsplash.com/photo-1524805444758-089113d48a6d?auto=format&fit=crop&w=800&q=80', '/media/prod-20.mp4', '[]', 26500, 3, now - 35_000],
+    ['prod-21', 'user-seller-1', 'cardvault_live', 'Studio Condenser USB Podcast Microphone Kit', 'Cardioid studio capsule with boom arm & pop filter.', 'Electronics', 'https://images.unsplash.com/photo-1590602847861-f357a9332bbc?auto=format&fit=crop&w=800&q=80', '/media/prod-21.mp4', '[]', 11900, 7, now - 30_000],
+    ['prod-22', 'user-seller-1', 'cardvault_live', 'Custom Artisan PBT Keycap & Aviator Cable Set', 'Thick doubleshot PBT keycaps with custom CNC aviator cable.', 'Gaming', 'https://images.unsplash.com/photo-1587829741301-dc798b83add3?auto=format&fit=crop&w=800&q=80', '/media/prod-22.mp4', '[]', 6400, 11, now - 25_000],
+    ['prod-23', 'user-seller-2', 'kicks_plug_nyc', 'Y2K Distressed Selvedge Baggy Denim', 'Heavyweight stonewashed raw denim with vintage whisker fade.', 'Fashion', 'https://images.unsplash.com/photo-1542272604-787c3835535d?auto=format&fit=crop&w=800&q=80', '/media/prod-23.mp4', '[]', 9200, 8, now - 20_000],
+    ['prod-24', 'user-seller-1', 'cardvault_live', 'Die-Cast 1:18 Collector Supercar Model (Boxed)', 'Opening gullwing doors, detailed engine bay & acrylic display base.', 'Collectibles', 'https://images.unsplash.com/photo-1581235720704-06d3acfcb36f?auto=format&fit=crop&w=800&q=80', '/media/prod-24.mp4', '[]', 13500, 5, now - 15_000],
   ];
   for (const p of seedProducts) {
     insertProduct.run(...p);
+  }
+
+  // Upgrade any seeded show/product rows from generic /media/demo-* or legacy external URLs to bespoke per-item videos
+  for (const showId of ['show-pokemon-breaks', 'show-sneaker-steals', 'show-vintage-tees', 'show-tech-watches', 'show-gaming-setup']) {
+    db.prepare(
+      "UPDATE shows SET video_url = ? WHERE id = ? AND (video_url = '' OR video_url LIKE '/media/demo-%' OR video_url LIKE '%commondatastorage%')",
+    ).run(`/media/${showId}.mp4`, showId);
+  }
+  for (let i = 1; i <= 24; i += 1) {
+    const pid = `prod-${i}`;
+    db.prepare(
+      "UPDATE products SET video_url = ? WHERE id = ? AND (video_url = '' OR video_url LIKE '/media/demo-%' OR video_url LIKE '%commondatastorage%')",
+    ).run(`/media/${pid}.mp4`, pid);
   }
 }
 

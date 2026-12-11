@@ -89,7 +89,7 @@ export function createShowsRouter(ctx: RoomContext): Router {
         thumbnailUrl ||
           'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=900&q=80',
       ),
-      String(videoUrl || '/media/demo-1.mp4'),
+      String(videoUrl || '/media/show-pokemon-breaks.mp4'),
       now,
       goLiveNow ? now : null,
     );

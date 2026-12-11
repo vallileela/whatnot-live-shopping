@@ -99,7 +99,7 @@ export const FeedPage: React.FC<FeedPageProps> = ({
             description: s.description,
             category: s.category,
             imageUrl: s.thumbnailUrl,
-            videoUrl: s.videoUrl || '/media/demo-1.mp4',
+            videoUrl: s.videoUrl || '/media/show-pokemon-breaks.mp4',
             priceCents: s.activeAuction?.currentBidCents ?? 100,
             isLive: s.status === 'live',
             showStatus: s.status,
@@ -472,7 +472,7 @@ export const FeedPage: React.FC<FeedPageProps> = ({
       ) : (
         <div ref={containerRef} className="reels-snap-container">
           {items.map((item, idx) => {
-            const fallbackShowVideo = item.kind === 'show' ? '/media/demo-1.mp4' : '';
+            const fallbackShowVideo = item.kind === 'show' ? '/media/show-pokemon-breaks.mp4' : '';
             const vidSrc = resolveMediaUrl(item.videoUrl || fallbackShowVideo);
             const imgSrc = resolveMediaUrl(item.imageUrl);
             const isPlaying = Boolean(playingMap[item.id]);

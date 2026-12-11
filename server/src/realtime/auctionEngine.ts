@@ -148,6 +148,16 @@ export class AuctionEngine {
     return auction ? toPublicAuction(auction) : null;
   }
 
+  listActiveAuctions(): PublicAuctionState[] {
+    const out: PublicAuctionState[] = [];
+    for (const auction of this.activeByShow.values()) {
+      if (auction.status === 'live') {
+        out.push(toPublicAuction(auction));
+      }
+    }
+    return out;
+  }
+
   startAuction(listing: Listing, now = Date.now()): PublicAuctionState {
     if (listing.saleType !== 'auction') {
       throw new Error('Only auction listings can be started on the auction stage.');

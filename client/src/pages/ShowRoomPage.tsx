@@ -365,7 +365,11 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
             <button
               type="button"
               className={`follow-btn ${following ? 'following' : ''}`}
-              onClick={() => setFollowing((f) => !f)}
+              onClick={async () => {
+                if (!currentUser) return onRequireAuth();
+                const res = await api.toggleFollow(show.sellerId);
+                setFollowing(res.following);
+              }}
             >
               {following ? 'Following' : 'Follow'}
             </button>
@@ -413,8 +417,8 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
             position: 'relative',
             zIndex: 8,
             margin: '8px auto 0',
-            background: 'var(--accent)',
-            color: '#111216',
+            background: 'var(--brand-gradient)',
+            color: '#ffffff',
             fontWeight: 800,
             fontSize: '0.76rem',
             padding: '5px 12px',
@@ -438,8 +442,8 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
                     {m.roleBadge === 'host' && (
                       <span
                         style={{
-                          background: 'var(--accent)',
-                          color: '#111216',
+                          background: 'var(--brand-gradient)',
+                          color: '#ffffff',
                           fontSize: '0.6rem',
                           fontWeight: 900,
                           padding: '1px 5px',
@@ -472,8 +476,8 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
                 height: 26,
                 borderRadius: 999,
                 border: 'none',
-                background: 'var(--accent)',
-                color: '#111216',
+                background: 'var(--brand-gradient)',
+                color: '#ffffff',
                 display: 'grid',
                 placeItems: 'center',
                 cursor: 'pointer',
@@ -525,26 +529,40 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
           </button>
 
           {isHost && (
-            <button
-              type="button"
-              className="rail-btn"
-              onClick={() =>
-                broadcastMode === 'off'
-                  ? videoRef.current?.startDemoStream()
-                  : videoRef.current?.stopStream()
-              }
-            >
-              <span
-                className="rail-circle"
-                style={{
-                  borderColor: broadcastMode !== 'off' ? '#ef4444' : undefined,
-                  background: broadcastMode !== 'off' ? 'rgba(239,68,68,0.28)' : undefined,
-                }}
+            <>
+              <button
+                type="button"
+                className="rail-btn"
+                onClick={() =>
+                  broadcastMode === 'off'
+                    ? videoRef.current?.startCamera()
+                    : videoRef.current?.stopStream()
+                }
               >
-                {broadcastMode === 'off' ? <Tv size={18} color="#ffe600" /> : <Camera size={18} color="#fca5a5" />}
-              </span>
-              <span>{broadcastMode === 'off' ? 'Go Live' : 'Stop'}</span>
-            </button>
+                <span
+                  className="rail-circle"
+                  style={{
+                    borderColor: broadcastMode !== 'off' ? '#ef4444' : undefined,
+                    background: broadcastMode !== 'off' ? 'rgba(239,68,68,0.28)' : undefined,
+                  }}
+                >
+                  <Camera size={18} color={broadcastMode !== 'off' ? '#fca5a5' : '#ffffff'} />
+                </span>
+                <span>{broadcastMode === 'off' ? 'Cam Live' : 'Stop'}</span>
+              </button>
+              {broadcastMode === 'off' && (
+                <button
+                  type="button"
+                  className="rail-btn"
+                  onClick={() => videoRef.current?.startDemoStream()}
+                >
+                  <span className="rail-circle">
+                    <Tv size={18} color="#ffe600" />
+                  </span>
+                  <span>Studio</span>
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -582,7 +600,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
               </div>
 
               <div style={{ textAlign: 'right', flexShrink: 0 }}>
-                <div style={{ fontSize: '1.15rem', fontWeight: 900, color: 'var(--accent)', lineHeight: 1 }}>
+                <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#ffe600', lineHeight: 1 }}>
                   {formatMoney(auction.currentBidCents)}
                 </div>
                 {auction.status === 'live' ? (
@@ -639,7 +657,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
             {auction.status === 'ended' && isHost && nextQueuedAuction && (
               <button
                 type="button"
-                className="wn-btn wn-btn-yellow"
+                className="wn-btn wn-btn-brand"
                 style={{ height: 44, width: '100%' }}
                 onClick={() => handleStartAuction(nextQueuedAuction.id)}
               >
@@ -651,7 +669,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
         ) : pinnedListing ? (
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
             <div style={{ minWidth: 0 }}>
-              <div style={{ fontSize: '0.68rem', color: 'var(--accent)', fontWeight: 800 }}>PINNED BUY IT NOW</div>
+              <div style={{ fontSize: '0.68rem', color: '#ffe600', fontWeight: 800 }}>PINNED BUY IT NOW</div>
               <div style={{ fontWeight: 700, fontSize: '0.84rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {pinnedListing.title}
               </div>
@@ -659,7 +677,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
             {!isHost && (
               <button
                 type="button"
-                className="wn-btn wn-btn-yellow"
+                className="wn-btn wn-btn-brand"
                 onClick={() => handleBuyNow(pinnedListing.id)}
                 style={{ padding: '9px 14px', flexShrink: 0 }}
               >
@@ -670,7 +688,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
         ) : isHost && nextQueuedAuction ? (
           <button
             type="button"
-            className="wn-btn wn-btn-yellow"
+            className="wn-btn wn-btn-brand"
             style={{ height: 44, width: '100%' }}
             onClick={() => handleStartAuction(nextQueuedAuction.id)}
           >
@@ -743,7 +761,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
                 }}
                 required
               />
-              <button type="submit" className="wn-btn wn-btn-yellow" style={{ padding: '10px 16px' }}>
+              <button type="submit" className="wn-btn wn-btn-brand" style={{ padding: '10px 16px' }}>
                 Set Max
               </button>
             </form>

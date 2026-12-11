@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { db, mapListingRow, mapShowRow, mapUserRow } from '../db.js';
+import { db, mapBidRow, mapListingRow, mapProductRow, mapShowRow, mapUserRow } from '../db.js';
+import { AuthedRequest, getOptionalUser, requireAuth, requireRole } from '../middleware/auth.js';
 import { RoomContext } from '../realtime/socketHandlers.js';
 import { videoProvider } from '../services/videoProvider.js';
 
@@ -11,9 +12,11 @@ export function createShowsRouter(ctx: RoomContext): Router {
     const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
     const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
 
-    let rows = db.prepare('SELECT * FROM shows ORDER BY CASE status WHEN \'live\' THEN 0 WHEN \'upcoming\' THEN 1 ELSE 2 END, scheduled_at ASC').all() as Array<Record<string, unknown>>;
+    let rows = db
+      .prepare("SELECT * FROM shows ORDER BY CASE status WHEN 'live' THEN 0 WHEN 'upcoming' THEN 1 ELSE 2 END, scheduled_at ASC")
+      .all() as Array<Record<string, unknown>>;
 
-    if (category && category !== 'All') {
+    if (category && category !== 'All' && category !== 'For You') {
       rows = rows.filter((r) => String(r.category).toLowerCase() === category.toLowerCase());
     }
     if (q) {
@@ -47,29 +50,33 @@ export function createShowsRouter(ctx: RoomContext): Router {
       .all(show.id)
       .map((r) => mapListingRow(r as Record<string, unknown>));
 
+    const bids = db
+      .prepare('SELECT * FROM bids WHERE show_id = ? ORDER BY created_at DESC LIMIT 30')
+      .all(show.id)
+      .map((r) => mapBidRow(r as Record<string, unknown>));
+
     res.json({
       ...show,
       listings,
+      bids,
       activeAuction: ctx.auctionEngine.getActiveAuction(show.id),
     });
   });
 
-  router.post('/', (req, res) => {
-    const { sellerId, title, category, description, thumbnailUrl, goLiveNow } = req.body ?? {};
-    const sellerRow = db.prepare('SELECT * FROM users WHERE id = ?').get(sellerId) as Record<string, unknown> | undefined;
-    if (!sellerRow) return res.status(400).json({ error: 'Valid sellerId is required.' });
+  router.post('/', requireAuth, requireRole('seller', 'admin'), (req: AuthedRequest, res) => {
+    const seller = req.user!;
+    const { title, category, description, thumbnailUrl, videoUrl, goLiveNow } = req.body ?? {};
     if (!title || String(title).trim().length < 3) {
       return res.status(400).json({ error: 'Show title must be at least 3 characters.' });
     }
 
-    const seller = mapUserRow(sellerRow);
     const id = `show-${uuidv4().slice(0, 8)}`;
     const now = Date.now();
     const status = goLiveNow ? 'live' : 'upcoming';
 
     db.prepare(`
-      INSERT INTO shows (id, seller_id, seller_name, title, category, description, status, thumbnail_url, scheduled_at, started_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO shows (id, seller_id, seller_name, title, category, description, status, thumbnail_url, video_url, scheduled_at, started_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       seller.id,
@@ -82,6 +89,7 @@ export function createShowsRouter(ctx: RoomContext): Router {
         thumbnailUrl ||
           'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=900&q=80',
       ),
+      String(videoUrl || ''),
       now,
       goLiveNow ? now : null,
     );
@@ -90,14 +98,15 @@ export function createShowsRouter(ctx: RoomContext): Router {
     res.status(201).json(mapShowRow(created, 0));
   });
 
-  router.post('/:id/status', (req, res) => {
-    const { status, userId } = req.body ?? {};
-    const row = db.prepare('SELECT * FROM shows WHERE id = ?').get(req.params.id) as Record<string, unknown> | undefined;
+  router.post('/:id/status', requireAuth, (req: AuthedRequest, res) => {
+    const showId = String(req.params.id);
+    const { status } = req.body ?? {};
+    const row = db.prepare('SELECT * FROM shows WHERE id = ?').get(showId) as Record<string, unknown> | undefined;
     if (!row) return res.status(404).json({ error: 'Show not found' });
 
     const show = mapShowRow(row);
-    if (show.sellerId !== userId) {
-      return res.status(403).json({ error: 'Only the show host can change show status.' });
+    if (show.sellerId !== req.user!.id && req.user!.role !== 'admin') {
+      return res.status(403).json({ error: 'Only the show host or admin can change show status.' });
     }
     if (status !== 'live' && status !== 'ended' && status !== 'upcoming') {
       return res.status(400).json({ error: 'Invalid status' });
@@ -107,7 +116,7 @@ export function createShowsRouter(ctx: RoomContext): Router {
       ctx.auctionEngine.forceEnd(show.id);
     }
 
-    db.prepare('UPDATE shows SET status = ?, started_at = CASE WHEN ? = \'live\' AND started_at IS NULL THEN ? ELSE started_at END WHERE id = ?').run(
+    db.prepare("UPDATE shows SET status = ?, started_at = CASE WHEN ? = 'live' AND started_at IS NULL THEN ? ELSE started_at END WHERE id = ?").run(
       status,
       status,
       Date.now(),
@@ -120,13 +129,18 @@ export function createShowsRouter(ctx: RoomContext): Router {
     res.json(mapped);
   });
 
-  router.post('/:id/listings', (req, res) => {
-    const row = db.prepare('SELECT * FROM shows WHERE id = ?').get(req.params.id) as Record<string, unknown> | undefined;
+  router.post('/:id/listings', requireAuth, (req: AuthedRequest, res) => {
+    const showId = String(req.params.id);
+    const row = db.prepare('SELECT * FROM shows WHERE id = ?').get(showId) as Record<string, unknown> | undefined;
     if (!row) return res.status(404).json({ error: 'Show not found' });
     const show = mapShowRow(row);
 
-    const {
-      userId,
+    if (show.sellerId !== req.user!.id && req.user!.role !== 'admin') {
+      return res.status(403).json({ error: 'Only the show host can add listings.' });
+    }
+
+    let {
+      productId,
       title,
       description,
       imageUrl,
@@ -139,9 +153,21 @@ export function createShowsRouter(ctx: RoomContext): Router {
       suddenDeath,
     } = req.body ?? {};
 
-    if (show.sellerId !== userId) {
-      return res.status(403).json({ error: 'Only the show host can add listings.' });
+    // Allow importing directly from seller's catalog Product
+    if (productId) {
+      const prodRow = db.prepare('SELECT * FROM products WHERE id = ? AND seller_id = ?').get(productId, show.sellerId) as
+        | Record<string, unknown>
+        | undefined;
+      if (prodRow) {
+        const prod = mapProductRow(prodRow);
+        title = title || prod.title;
+        description = description || prod.description;
+        imageUrl = imageUrl || prod.imageUrl;
+        priceCents = priceCents || prod.priceCents;
+        quantity = quantity || Math.max(1, prod.stock);
+      }
     }
+
     if (!title || String(title).trim().length < 2) {
       return res.status(400).json({ error: 'Listing title is required.' });
     }
@@ -152,13 +178,14 @@ export function createShowsRouter(ctx: RoomContext): Router {
 
     db.prepare(`
       INSERT INTO listings (
-        id, show_id, title, description, image_url, sale_type,
+        id, show_id, product_id, title, description, image_url, sale_type,
         starting_bid_cents, bid_increment_cents, price_cents, quantity,
         duration_seconds, sudden_death, status, sort_order
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)
     `).run(
       id,
       show.id,
+      productId ? String(productId) : null,
       String(title).trim(),
       String(description || ''),
       String(
@@ -189,11 +216,15 @@ export function createShowsRouter(ctx: RoomContext): Router {
     const row = db.prepare('SELECT * FROM shows WHERE id = ?').get(req.params.id) as Record<string, unknown> | undefined;
     if (!row) return res.status(404).json({ error: 'Show not found' });
     const show = mapShowRow(row);
-    const userId = String(req.body?.userId || 'anonymous');
+    const viewer = getOptionalUser(req);
+    const userId = viewer?.id || String(req.body?.userId || 'anonymous');
     const role = userId === show.sellerId ? 'host' : 'viewer';
     const token = await videoProvider.createSessionToken(show.id, userId, role);
     res.json(token);
   });
+
+  // Backwards-compatible seller helper check
+  void mapUserRow;
 
   return router;
 }

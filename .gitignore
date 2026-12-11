@@ -3,3 +3,8 @@ dist/
 server/data/*.db*
 .DS_Store
 *.log
+*.jks
+*.keystore
+client/android/keystore.properties
+client/android/.gradle/
+client/android/app/build/

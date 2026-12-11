@@ -1,8 +1,62 @@
-import { Listing, Order, Show, ShowDetail, User, UserRole } from '../types';
+import { Capacitor } from '@capacitor/core';
+import {
+  AdminStats,
+  BidRecord,
+  CartItem,
+  FeedComment,
+  FeedItem,
+  Listing,
+  NotificationItem,
+  Order,
+  OrderStatus,
+  PaymentIntent,
+  Product,
+  PublicAuctionState,
+  SellerProfileResponse,
+  Show,
+  ShowDetail,
+  User,
+  UserRole,
+} from '../types';
+
+const TOKEN_STORAGE_KEY = 'shopon_auth_token';
+const CUSTOM_API_KEY = 'shopon_api_base';
+
+export function getApiBaseUrl(): string {
+  const custom = localStorage.getItem(CUSTOM_API_KEY)?.trim();
+  if (custom) return custom.replace(/\/$/, '');
+  const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+  if (envUrl) return envUrl.replace(/\/$/, '');
+  if (Capacitor.isNativePlatform()) {
+    return 'https://whatnot-live-backend.onrender.com';
+  }
+  return '';
+}
+
+export function setCustomApiBaseUrl(url: string): void {
+  const trimmed = url.trim().replace(/\/$/, '');
+  if (trimmed) localStorage.setItem(CUSTOM_API_KEY, trimmed);
+  else localStorage.removeItem(CUSTOM_API_KEY);
+}
+
+export function getStoredToken(): string | null {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setStoredToken(token: string | null): void {
+  if (token) localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  else localStorage.removeItem(TOKEN_STORAGE_KEY);
+}
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
-    headers: { 'Content-Type': 'application/json', ...(options?.headers || {}) },
+  const token = getStoredToken();
+  const base = getApiBaseUrl();
+  const res = await fetch(`${base}${url}`, {
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(options?.headers || {}),
+    },
     ...options,
   });
   const data = await res.json().catch(() => ({}));
@@ -17,10 +71,29 @@ export const formatMoney = (cents: number): string => `$${(cents / 100).toFixed(
 export const api = {
   getUsers: () => request<User[]>('/api/auth/users'),
   getUser: (id: string) => request<User>(`/api/auth/users/${id}`),
-  login: (username: string, displayName: string, role: UserRole) =>
-    request<User>('/api/auth/login', {
+  getMe: () => request<User>('/api/auth/me'),
+  updateMe: (payload: { displayName?: string; bio?: string }) =>
+    request<User>('/api/auth/me', { method: 'PATCH', body: JSON.stringify(payload) }),
+  register: (payload: {
+    username: string;
+    email: string;
+    password: string;
+    displayName: string;
+    role: UserRole;
+  }) =>
+    request<{ user: User; token: string }>('/api/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ username, displayName, role }),
+      body: JSON.stringify(payload),
+    }),
+  login: (identifier: string, password: string) =>
+    request<{ user: User; token: string }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, password }),
+    }),
+  demoLogin: (userId: string) =>
+    request<{ user: User; token: string }>('/api/auth/demo-login', {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
     }),
   topUp: (userId: string, amountCents = 50000) =>
     request<User>(`/api/auth/users/${userId}/topup`, {
@@ -28,6 +101,62 @@ export const api = {
       body: JSON.stringify({ amountCents }),
     }),
 
+  // Vertical Feed & Social
+  getFeed: (opts?: { category?: string; q?: string; live?: boolean }) => {
+    const params = new URLSearchParams();
+    if (opts?.category && opts.category !== 'All' && opts.category !== 'For You') {
+      params.set('category', opts.category);
+    }
+    if (opts?.q) params.set('q', opts.q);
+    if (opts?.live) params.set('live', 'true');
+    const qs = params.toString();
+    return request<FeedItem[]>(`/api/feed${qs ? `?${qs}` : ''}`);
+  },
+  toggleLike: (targetId: string) =>
+    request<{ liked: boolean; likeCount: number }>(`/api/feed/${targetId}/like`, { method: 'POST' }),
+  getComments: (targetId: string) => request<FeedComment[]>(`/api/feed/${targetId}/comments`),
+  addComment: (targetId: string, text: string) =>
+    request<FeedComment>(`/api/feed/${targetId}/comments`, {
+      method: 'POST',
+      body: JSON.stringify({ text }),
+    }),
+  toggleFollow: (sellerId: string) =>
+    request<{ following: boolean; followerCount: number }>(`/api/sellers/${sellerId}/follow`, {
+      method: 'POST',
+    }),
+  getSellerProfile: (sellerId: string) => request<SellerProfileResponse>(`/api/sellers/${sellerId}`),
+  getWishlist: () => request<Product[]>('/api/wishlist'),
+  toggleWishlist: (productId: string) =>
+    request<{ wishlisted: boolean }>(`/api/wishlist/${productId}`, { method: 'POST' }),
+  getNotifications: () => request<NotificationItem[]>('/api/notifications'),
+  readAllNotifications: () => request<{ ok: boolean }>('/api/notifications/read-all', { method: 'POST' }),
+
+  // Products Catalog
+  getProducts: (opts?: { category?: string; sellerId?: string; q?: string }) => {
+    const params = new URLSearchParams();
+    if (opts?.category) params.set('category', opts.category);
+    if (opts?.sellerId) params.set('sellerId', opts.sellerId);
+    if (opts?.q) params.set('q', opts.q);
+    const qs = params.toString();
+    return request<Product[]>(`/api/products${qs ? `?${qs}` : ''}`);
+  },
+  getProduct: (id: string) => request<Product>(`/api/products/${id}`),
+  createProduct: (payload: {
+    title: string;
+    description: string;
+    category: string;
+    imageUrl?: string;
+    videoUrl?: string;
+    priceCents: number;
+    stock: number;
+  }) =>
+    request<Product>('/api/products', { method: 'POST', body: JSON.stringify(payload) }),
+  updateProduct: (id: string, payload: Partial<Product>) =>
+    request<Product>(`/api/products/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  deleteProduct: (id: string) =>
+    request<{ ok: boolean }>(`/api/products/${id}`, { method: 'DELETE' }),
+
+  // Shows
   getShows: (category?: string, q?: string) => {
     const params = new URLSearchParams();
     if (category && category !== 'All') params.set('category', category);
@@ -37,28 +166,28 @@ export const api = {
   },
   getShow: (id: string) => request<ShowDetail>(`/api/shows/${id}`),
   createShow: (payload: {
-    sellerId: string;
     title: string;
     category: string;
     description: string;
     thumbnailUrl?: string;
+    videoUrl?: string;
     goLiveNow: boolean;
   }) =>
     request<Show>('/api/shows', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  updateShowStatus: (showId: string, userId: string, status: 'live' | 'ended' | 'upcoming') =>
+  updateShowStatus: (showId: string, status: 'live' | 'ended' | 'upcoming') =>
     request<Show>(`/api/shows/${showId}/status`, {
       method: 'POST',
-      body: JSON.stringify({ userId, status }),
+      body: JSON.stringify({ status }),
     }),
   addListing: (
     showId: string,
     payload: {
-      userId: string;
-      title: string;
-      description: string;
+      productId?: string;
+      title?: string;
+      description?: string;
       imageUrl?: string;
       saleType: 'auction' | 'bin';
       startingBidCents?: number;
@@ -74,15 +203,48 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  // Cart & Checkout
+  getCart: () => request<CartItem[]>('/api/cart'),
+  addToCart: (productId: string, quantity = 1) =>
+    request<CartItem[]>('/api/cart', { method: 'POST', body: JSON.stringify({ productId, quantity }) }),
+  updateCartItem: (itemId: string, quantity: number) =>
+    request<CartItem[]>(`/api/cart/${itemId}`, { method: 'PATCH', body: JSON.stringify({ quantity }) }),
+  removeCartItem: (itemId: string) =>
+    request<CartItem[]>(`/api/cart/${itemId}`, { method: 'DELETE' }),
+  createCheckoutIntent: (methodLabel: string) =>
+    request<{ paymentIntent: PaymentIntent; items: CartItem[]; totalCents: number; mode: string }>(
+      '/api/checkout/intent',
+      { method: 'POST', body: JSON.stringify({ methodLabel }) },
+    ),
+  confirmCheckout: (paymentIntentId: string, simulateFailure = false) =>
+    request<{ confirmed: boolean; paymentIntentId: string; orders: Order[] }>('/api/checkout/confirm', {
+      method: 'POST',
+      body: JSON.stringify({ paymentIntentId, simulateFailure }),
+    }),
+
+  // Orders
   getOrders: (filter: { buyerId?: string; sellerId?: string }) => {
     const params = new URLSearchParams();
     if (filter.buyerId) params.set('buyerId', filter.buyerId);
     if (filter.sellerId) params.set('sellerId', filter.sellerId);
     return request<Order[]>(`/api/orders?${params.toString()}`);
   },
-  shipOrder: (orderId: string, sellerId: string) =>
-    request<Order>(`/api/orders/${orderId}/ship`, {
-      method: 'POST',
-      body: JSON.stringify({ sellerId }),
+  updateOrderStatus: (orderId: string, status: OrderStatus, trackingNumber?: string) =>
+    request<Order>(`/api/orders/${orderId}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, trackingNumber }),
     }),
+
+  // Admin
+  adminGetStats: () => request<AdminStats>('/api/admin/stats'),
+  adminGetUsers: () => request<User[]>('/api/admin/users'),
+  adminUpdateUser: (id: string, payload: { role?: UserRole; isBanned?: boolean }) =>
+    request<User>(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
+  adminGetProducts: () => request<Product[]>('/api/admin/products'),
+  adminDeleteProduct: (id: string) => request<{ ok: boolean }>(`/api/admin/products/${id}`, { method: 'DELETE' }),
+  adminGetShows: () => request<Show[]>('/api/admin/shows'),
+  adminEndShow: (id: string) => request<Show>(`/api/admin/shows/${id}/end`, { method: 'POST' }),
+  adminGetOrders: () => request<Order[]>('/api/admin/orders'),
+  adminGetAuctions: () =>
+    request<{ active: PublicAuctionState[]; recentBids: BidRecord[] }>('/api/admin/auctions'),
 };

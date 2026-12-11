@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SHOPON</string>
+    <string name="title_activity_main">SHOPON</string>
+    <string name="package_name">com.shopon.live</string>
+    <string name="custom_url_scheme">com.shopon.live</string>
+</resources>

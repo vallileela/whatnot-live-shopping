@@ -1,5 +1,5 @@
 import React from 'react';
-import { Compass, Home, Plus, ShoppingBag, User as UserIcon } from 'lucide-react';
+import { Compass, Flame, Plus, ShoppingBag, User as UserIcon } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { User } from '../types';
 
@@ -10,7 +10,6 @@ interface BottomTabBarProps {
 export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
   const location = useLocation();
   const navigate = useNavigate();
-
   const path = location.pathname;
 
   return (
@@ -20,17 +19,17 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
         className={`tab-item ${path === '/' ? 'active' : ''}`}
         onClick={() => navigate('/')}
       >
-        <Home size={20} strokeWidth={path === '/' ? 2.6 : 2} />
-        <span>Home</span>
+        <Flame size={20} strokeWidth={path === '/' ? 2.6 : 2} />
+        <span>Feed</span>
       </button>
 
       <button
         type="button"
-        className={`tab-item ${path === '/browse' ? 'active' : ''}`}
+        className={`tab-item ${path.startsWith('/browse') || path.startsWith('/products') ? 'active' : ''}`}
         onClick={() => navigate('/browse')}
       >
-        <Compass size={20} strokeWidth={path === '/browse' ? 2.6 : 2} />
-        <span>Browse</span>
+        <Compass size={20} strokeWidth={path.startsWith('/browse') ? 2.6 : 2} />
+        <span>Shop</span>
       </button>
 
       <button
@@ -50,12 +49,12 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
         onClick={() => navigate('/orders')}
       >
         <ShoppingBag size={20} strokeWidth={path === '/orders' ? 2.6 : 2} />
-        <span>Activity</span>
+        <span>Orders</span>
       </button>
 
       <button
         type="button"
-        className={`tab-item ${path === '/profile' ? 'active' : ''}`}
+        className={`tab-item ${path === '/profile' || path === '/admin' ? 'active' : ''}`}
         onClick={() => navigate('/profile')}
       >
         {currentUser ? (

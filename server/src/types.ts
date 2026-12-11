@@ -1,12 +1,16 @@
-export type UserRole = 'buyer' | 'seller';
+export type UserRole = 'buyer' | 'seller' | 'admin';
 
 export interface User {
   id: string;
   username: string;
+  email: string;
   displayName: string;
   avatarColor: string;
+  bio: string;
   balanceCents: number;
   role: UserRole;
+  isBanned: boolean;
+  createdAt: number;
 }
 
 export type ShowStatus = 'upcoming' | 'live' | 'ended';
@@ -20,6 +24,7 @@ export interface Show {
   description: string;
   status: ShowStatus;
   thumbnailUrl: string;
+  videoUrl: string;
   scheduledAt: number;
   startedAt: number | null;
   viewerCount: number;
@@ -31,6 +36,7 @@ export type ListingStatus = 'queued' | 'live' | 'sold' | 'unsold';
 export interface Listing {
   id: string;
   showId: string;
+  productId?: string | null;
   title: string;
   description: string;
   imageUrl: string;
@@ -43,6 +49,21 @@ export interface Listing {
   suddenDeath: boolean;
   status: ListingStatus;
   sortOrder: number;
+}
+
+export interface Product {
+  id: string;
+  sellerId: string;
+  sellerName: string;
+  title: string;
+  description: string;
+  category: string;
+  imageUrl: string;
+  videoUrl: string;
+  priceCents: number;
+  stock: number;
+  isActive: boolean;
+  createdAt: number;
 }
 
 export interface InternalAuctionState {
@@ -75,12 +96,15 @@ export type PublicAuctionState = Omit<InternalAuctionState, 'highMaxBidCents'> &
 export interface BidRecord {
   id: string;
   auctionId: string;
+  showId: string;
+  listingId: string;
   userId: string;
   username: string;
   amountCents: number;
-  maxBidCents: number;
   createdAt: number;
 }
+
+export type OrderStatus = 'paid' | 'packed' | 'shipped' | 'delivered';
 
 export interface Order {
   id: string;
@@ -97,8 +121,11 @@ export interface Order {
   shippingCents: number;
   platformFeeCents: number;
   sellerPayoutCents: number;
-  status: 'paid' | 'shipped';
+  status: OrderStatus;
+  trackingNumber: string | null;
+  paymentIntentId: string | null;
   createdAt: number;
+  updatedAt: number;
 }
 
 export interface Giveaway {
@@ -119,5 +146,74 @@ export interface ChatMessage {
   username: string;
   roleBadge: 'host' | 'buyer' | 'system';
   text: string;
+  createdAt: number;
+}
+
+export interface FeedItem {
+  id: string;
+  kind: 'show' | 'product';
+  targetId: string;
+  showId?: string;
+  productId?: string;
+  sellerId: string;
+  sellerName: string;
+  sellerAvatarColor: string;
+  title: string;
+  description: string;
+  category: string;
+  imageUrl: string;
+  videoUrl: string;
+  priceCents: number;
+  isLive: boolean;
+  showStatus?: ShowStatus;
+  viewerCount: number;
+  likeCount: number;
+  commentCount: number;
+  likedByMe: boolean;
+  wishlistedByMe: boolean;
+  followingSeller: boolean;
+  activeAuction: PublicAuctionState | null;
+}
+
+export interface FeedComment {
+  id: string;
+  targetId: string;
+  userId: string;
+  username: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface CartItem {
+  id: string;
+  userId: string;
+  productId: string;
+  title: string;
+  imageUrl: string;
+  priceCents: number;
+  quantity: number;
+  stock: number;
+  sellerId: string;
+  sellerName: string;
+}
+
+export interface PaymentIntent {
+  id: string;
+  userId: string;
+  amountCents: number;
+  shippingCents: number;
+  status: 'pending' | 'confirmed' | 'failed';
+  methodLabel: string;
+  createdAt: number;
+}
+
+export interface NotificationItem {
+  id: string;
+  userId: string;
+  type: 'order' | 'bid' | 'shipping' | 'follow' | 'system';
+  title: string;
+  body: string;
+  link: string;
+  isRead: boolean;
   createdAt: number;
 }

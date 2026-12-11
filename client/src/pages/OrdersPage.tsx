@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ShoppingBag } from 'lucide-react';
+import { PackageCheck, ShoppingBag, Truck } from 'lucide-react';
 import { api, formatMoney } from '../lib/api';
-import { Order, User } from '../types';
+import { Order, OrderStatus, User } from '../types';
+
+const STEPS: OrderStatus[] = ['paid', 'packed', 'shipped', 'delivered'];
 
 export const OrdersPage: React.FC<{
   currentUser: User | null;
@@ -24,11 +26,11 @@ export const OrdersPage: React.FC<{
     return (
       <div className="mobile-feed-body">
         <div className="wn-card-light">
-          <h3 style={{ margin: 0 }}>Activity</h3>
+          <h3 style={{ margin: 0 }}>Orders & Tracking</h3>
           <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--muted-light)' }}>
-            Sign in to view your auction wins and Buy-It-Now purchases.
+            Sign in to view your auction wins, cart orders, and shipping tracker.
           </p>
-          <button type="button" className="wn-btn wn-btn-yellow" onClick={onRequireAuth}>
+          <button type="button" className="wn-btn wn-btn-brand" onClick={onRequireAuth}>
             Sign In
           </button>
         </div>
@@ -40,8 +42,8 @@ export const OrdersPage: React.FC<{
     <div className="mobile-feed-body">
       <div className="section-heading">
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-          <ShoppingBag size={16} />
-          Purchases ({orders.length})
+          <ShoppingBag size={16} color="#ff245b" />
+          My Orders ({orders.length})
         </span>
       </div>
 
@@ -50,35 +52,62 @@ export const OrdersPage: React.FC<{
       ) : orders.length === 0 ? (
         <div className="wn-card-light">
           <div style={{ fontSize: '0.84rem', color: 'var(--muted-light)' }}>
-            No wins or purchases yet. Jump into a live show and slide to bid!
+            No orders yet. Swipe through live shows or shop the catalog!
           </div>
-          <Link to="/" className="wn-btn wn-btn-yellow">
-            Browse Live Shows
+          <Link to="/" className="wn-btn wn-btn-brand">
+            Explore Feed
           </Link>
         </div>
       ) : (
-        orders.map((o) => (
-          <div
-            key={o.id}
-            className="wn-card-light"
-            style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}
-          >
-            <div style={{ minWidth: 0 }}>
-              <div style={{ fontWeight: 800, fontSize: '0.86rem' }}>{o.listingTitle}</div>
-              <div style={{ fontSize: '0.74rem', color: 'var(--muted-light)', marginTop: 2 }}>
-                @{o.sellerName} · {o.saleType === 'auction' ? 'Auction Win' : 'Buy Now'}
+        orders.map((o) => {
+          const stepIdx = STEPS.indexOf(o.status);
+          return (
+            <div key={o.id} className="wn-card-light" style={{ gap: 10 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, fontSize: '0.88rem' }}>{o.listingTitle}</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--muted-light)', marginTop: 2 }}>
+                    @{o.sellerName} · {o.saleType === 'auction' ? 'Live Auction' : 'Marketplace'}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right', flexShrink: 0 }}>
+                  <div style={{ fontWeight: 900, fontSize: '0.94rem', color: 'var(--brand-accent)' }}>
+                    {formatMoney(o.amountCents + o.shippingCents)}
+                  </div>
+                  <span className={`tag-pill ${o.status === 'delivered' || o.status === 'shipped' ? 'sold' : ''}`}>
+                    {o.status.toUpperCase()}
+                  </span>
+                </div>
               </div>
-            </div>
-            <div style={{ textAlign: 'right', flexShrink: 0 }}>
-              <div style={{ fontWeight: 900, fontSize: '0.9rem' }}>
-                {formatMoney(o.amountCents + o.shippingCents)}
+
+              {/* 4-step Shipping Progress Tracker */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                {STEPS.map((st, idx) => (
+                  <div key={st} style={{ textAlign: 'center' }}>
+                    <div
+                      style={{
+                        height: 4,
+                        borderRadius: 999,
+                        background: idx <= stepIdx ? 'var(--brand-gradient)' : '#e5e7eb',
+                        marginBottom: 4,
+                      }}
+                    />
+                    <span style={{ fontSize: '0.66rem', fontWeight: idx <= stepIdx ? 800 : 600, color: idx <= stepIdx ? '#111216' : '#9ca3af' }}>
+                      {st.toUpperCase()}
+                    </span>
+                  </div>
+                ))}
               </div>
-              <span className={`tag-pill ${o.status === 'shipped' ? 'sold' : ''}`}>
-                {o.status.toUpperCase()}
-              </span>
+
+              {o.trackingNumber && (
+                <div style={{ fontSize: '0.74rem', color: '#059669', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 5 }}>
+                  {o.status === 'delivered' ? <PackageCheck size={14} /> : <Truck size={14} />}
+                  Tracking: {o.trackingNumber}
+                </div>
+              )}
             </div>
-          </div>
-        ))
+          );
+        })
       )}
     </div>
   );

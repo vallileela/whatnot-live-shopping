@@ -283,11 +283,23 @@ export const LiveVideoStage = React.forwardRef<LiveVideoHandle, LiveVideoStagePr
           style={{ display: hasActiveVideo ? 'block' : 'none' }}
         />
         {!hasActiveVideo && (
-          <img
-            src={show.thumbnailUrl}
-            alt={show.title}
-            style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.75)' }}
-          />
+          show.videoUrl ? (
+            <video
+              src={show.videoUrl}
+              poster={show.thumbnailUrl}
+              autoPlay
+              loop
+              playsInline
+              muted={muted}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.82)' }}
+            />
+          ) : (
+            <img
+              src={show.thumbnailUrl}
+              alt={show.title}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', filter: 'brightness(0.75)' }}
+            />
+          )
         )}
       </div>
     );

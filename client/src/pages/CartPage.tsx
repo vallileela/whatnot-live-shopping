@@ -1,0 +1,212 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { CreditCard, ShieldCheck, ShoppingCart, Trash2 } from 'lucide-react';
+import { api, formatMoney } from '../lib/api';
+import { CartItem, PaymentIntent, User } from '../types';
+
+const SHIPPING_CENTS = 499;
+
+export const CartPage: React.FC<{
+  currentUser: User | null;
+  onRequireAuth: () => void;
+  onRefreshUser: () => void;
+  onCartUpdated: () => void;
+}> = ({ currentUser, onRequireAuth, onRefreshUser, onCartUpdated }) => {
+  const navigate = useNavigate();
+  const [items, setItems] = useState<CartItem[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [intent, setIntent] = useState<PaymentIntent | null>(null);
+  const [methodLabel, setMethodLabel] = useState('Test Mode · SHOPON Card •••• 4242');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadCart = useCallback(async () => {
+    if (!currentUser) return;
+    setLoading(true);
+    try {
+      const data = await api.getCart();
+      setItems(data);
+    } finally {
+      setLoading(false);
+    }
+  }, [currentUser]);
+
+  useEffect(() => {
+    loadCart();
+  }, [loadCart]);
+
+  if (!currentUser) {
+    return (
+      <div className="mobile-feed-body">
+        <div className="wn-card-light">
+          <h3 style={{ margin: 0 }}>Shopping Cart</h3>
+          <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--muted-light)' }}>
+            Sign in to add products and complete secure checkout.
+          </p>
+          <button type="button" className="wn-btn wn-btn-brand" onClick={onRequireAuth}>
+            Sign In
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const subtotalCents = items.reduce((acc, i) => acc + i.priceCents * i.quantity, 0);
+  const totalCents = items.length > 0 ? subtotalCents + SHIPPING_CENTS : 0;
+
+  const updateQty = async (itemId: string, qty: number) => {
+    setError(null);
+    try {
+      const next = await api.updateCartItem(itemId, qty);
+      setItems(next);
+      onCartUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Update failed');
+    }
+  };
+
+  const removeItem = async (itemId: string) => {
+    const next = await api.removeCartItem(itemId);
+    setItems(next);
+    onCartUpdated();
+  };
+
+  const startCheckout = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const res = await api.createCheckoutIntent(methodLabel);
+      setIntent(res.paymentIntent);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Checkout init failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmPayment = async (simulateFailure = false) => {
+    if (!intent) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await api.confirmCheckout(intent.id, simulateFailure);
+      setIntent(null);
+      setItems([]);
+      onCartUpdated();
+      onRefreshUser();
+      navigate('/orders');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Payment failed');
+      if (simulateFailure) setIntent(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mobile-feed-body">
+      <div className="section-heading">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+          <ShoppingCart size={16} color="#ff245b" />
+          Cart ({items.length})
+        </span>
+      </div>
+
+      {error && (
+        <div className="wn-card-light" style={{ borderColor: '#fca5a5', background: '#fef2f2', color: '#b91c1c', fontSize: '0.82rem', fontWeight: 700 }}>
+          {error}
+        </div>
+      )}
+
+      {loading ? (
+        <div style={{ color: 'var(--muted-light)' }}>Loading cart...</div>
+      ) : items.length === 0 ? (
+        <div className="wn-card-light">
+          <div style={{ fontSize: '0.86rem', color: 'var(--muted-light)' }}>Your SHOPON cart is empty.</div>
+          <Link to="/browse" className="wn-btn wn-btn-brand">Browse Marketplace</Link>
+        </div>
+      ) : (
+        <>
+          {items.map((item) => (
+            <div key={item.id} className="wn-card-light" style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <img
+                src={item.imageUrl}
+                alt={item.title}
+                style={{ width: 58, height: 58, borderRadius: 10, objectFit: 'cover' }}
+              />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontWeight: 800, fontSize: '0.85rem' }}>{item.title}</div>
+                <div style={{ fontSize: '0.74rem', color: 'var(--muted-light)' }}>
+                  @{item.sellerName} · {formatMoney(item.priceCents)} each
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                  <button type="button" className="wn-btn" style={{ padding: '2px 9px' }} onClick={() => item.quantity > 1 && updateQty(item.id, item.quantity - 1)}>-</button>
+                  <strong style={{ fontSize: '0.84rem' }}>{item.quantity}</strong>
+                  <button type="button" className="wn-btn" style={{ padding: '2px 9px' }} onClick={() => updateQty(item.id, item.quantity + 1)}>+</button>
+                </div>
+              </div>
+              <button type="button" className="wn-btn" style={{ padding: '6px 8px' }} onClick={() => removeItem(item.id)}>
+                <Trash2 size={14} color="#e11d48" />
+              </button>
+            </div>
+          ))}
+
+          <div className="wn-card-light">
+            <div style={{ fontWeight: 800, fontSize: '0.92rem' }}>Order Summary</div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
+              <span>Subtotal</span>
+              <span>{formatMoney(subtotalCents)}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
+              <span>Shipping</span>
+              <span>{formatMoney(SHIPPING_CENTS)}</span>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: '1rem', borderTop: '1px solid var(--border-light)', paddingTop: 8 }}>
+              <span>Total</span>
+              <span style={{ color: 'var(--brand-accent)' }}>{formatMoney(totalCents)}</span>
+            </div>
+
+            <div className="wn-field">
+              <label>Payment Method (Safe Test Mode)</label>
+              <select value={methodLabel} onChange={(e) => setMethodLabel(e.target.value)}>
+                <option>Test Mode · SHOPON Card •••• 4242</option>
+                <option>Test Mode · SHOPON Wallet ({formatMoney(currentUser.balanceCents)})</option>
+              </select>
+            </div>
+
+            <button type="button" className="wn-btn wn-btn-brand" disabled={busy} onClick={startCheckout} style={{ padding: '11px 14px' }}>
+              <CreditCard size={15} />
+              {busy ? 'Creating Payment Intent...' : `Proceed to Pay ${formatMoney(totalCents)}`}
+            </button>
+          </div>
+        </>
+      )}
+
+      {/* Safe Test-Mode Payment Confirmation Sheet */}
+      {intent && (
+        <div className="sheet-backdrop" onClick={() => setIntent(null)}>
+          <div className="sheet-panel light" onClick={(e) => e.stopPropagation()}>
+            <div className="sheet-handle" />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 900, fontSize: '1.05rem' }}>
+              <ShieldCheck size={20} color="#16c784" />
+              Confirm Test-Mode Payment
+            </div>
+            <div style={{ fontSize: '0.82rem', color: 'var(--muted-light)' }}>
+              Payment Intent <code>{intent.id}</code> is <strong>pending</strong>. Orders are only marked <strong>paid</strong> once you confirm below.
+            </div>
+            <div style={{ background: 'var(--surface-light)', padding: 12, borderRadius: 12, fontSize: '0.84rem' }}>
+              <div>Method: <strong>{intent.methodLabel}</strong></div>
+              <div style={{ marginTop: 4 }}>Charge Total: <strong style={{ color: 'var(--brand-accent)' }}>{formatMoney(intent.amountCents + intent.shippingCents)}</strong></div>
+            </div>
+            <button type="button" className="wn-btn wn-btn-brand" disabled={busy} onClick={() => confirmPayment(false)} style={{ padding: '11px 14px' }}>
+              {busy ? 'Confirming...' : 'Authorize & Complete Order'}
+            </button>
+            <button type="button" className="wn-btn wn-btn-danger" disabled={busy} onClick={() => confirmPayment(true)}>
+              Simulate Card Decline (Verify Unpaid Guard)
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

@@ -1,49 +1,48 @@
-# Whatnot Live — Mobile-First Clone (React + Node.js)
+# SHOPON — Live Commerce & Real-Time Auction Platform
 
-A full-stack replication of **Whatnot's** mobile live-shopping and real-time auction experience built with **React + TypeScript (Vite)** and **Node.js (Express + Socket.IO + built-in `node:sqlite`)**.
+**SHOPON** is a full-stack mobile-first live-commerce application (Web + PWA + Capacitor Android) transformed from the Whatnot MVP baseline. It combines an **Instagram Reels / TikTok-style vertical swipe discovery feed**, **live WebRTC video shopping rooms**, an **authoritative real-time auction engine**, **cart & test-mode payment checkout**, **order tracking**, **seller studio**, and an **RBAC-protected admin console**.
 
-## Key Features
+## Architecture & Tech Stack
 
-1. **Mobile-First Whatnot iOS Interface (`client/`)**
-   - Light discovery feed with category chips, search, 2-column portrait show cards, and 5-tab navigation (`Home`, `Browse`, `Sell`, `Activity`, `Profile`).
-   - Full-bleed dark `9:16` live stream room with transparent chat overlay, floating giveaway pill, slide-up **Show Shop** bottom sheet, and **Slide to Bid** gesture track (`SwipeToBid.tsx`).
+- **Frontend (`client/`):** React 19 + TypeScript + Vite, mobile-first UI (`#FF3B5C → #F50068` brand theme), vertical snap-scroll feed, Capacitor 9 Android wrapper (`com.shopon.live`).
+- **Backend (`server/`):** Node.js + Express 5 + Socket.IO + built-in SQLite (`node:sqlite` `DatabaseSync`), `scrypt` password hashing + HMAC-SHA256 Bearer auth + role-based access control (`buyer`, `seller`, `admin`).
+- **Live Streaming (`server/src/services/videoProvider.ts` & `client/src/components/LiveVideoStage.tsx`):** WebRTC P2P camera/mic signaling over Socket.IO, Demo Studio canvas stream fallback, and live MP4 reel/stream playback.
+- **Test-Mode Payment Workflow (`server/src/routes/cart.ts`):** Two-step `PaymentIntent` (`POST /api/checkout/intent` → `POST /api/checkout/confirm`). Orders are **never** marked `paid` unless payment confirmation succeeds.
 
-2. **Authoritative Real-Time Auction Engine (`server/src/realtime/auctionEngine.ts`)**
-   - Server-synced countdown (`endsAt` epoch ms) with **Proxy / Max Bidding** (hidden max bids never leaked to clients).
-   - **Anti-Snipe (`+5s`) vs. Sudden Death** auction timers.
-   - **Atomic Settlement**: Auction wins and Buy-It-Now purchases update inventory, create orders (`$4.99` shipping + `8%` fee), debit buyer wallet, and credit seller payout in a SQLite transaction.
+## Demo Accounts (Password: `shopon1234`)
 
-3. **Live Video Streaming & Demo Bot (`server/src/realtime/socketHandlers.ts`)**
-   - Built-in WebRTC peer-to-peer signaling over Socket.IO supporting both host webcam and an animated **Demo Studio Stream** (`canvas.captureStream(30)`).
-   - Includes a **Sim Bid** button inside live rooms to trigger a simulated rival bid for single-tab demos.
+- **Seller 1:** `seller1@shopon.live` (`@cardvault_live`)
+- **Seller 2:** `seller2@shopon.live` (`@kicks_plug_nyc`)
+- **Buyer 1:** `buyer1@shopon.live` (`@collector_alex`)
+- **Buyer 2:** `buyer2@shopon.live` (`@grail_hunter_maya`)
+- **Admin:** `admin@shopon.live` (`@shopon_admin`)
 
-## Prerequisites & Running Locally
-
-- **Node.js 22.5+** (uses built-in `node:sqlite`; tested on Node `v26.14.0`).
+## Running Locally
 
 ```bash
-# 1. Install root, server, and client dependencies
 npm install
 npm run install:all
-
-# 2. Start both backend (port 4000) and frontend (port 5173)
 npm run dev
 ```
 
-## Quick Mentor Demo Guide
+- **Web App:** `http://localhost:5173` (or next free Vite port)
+- **Backend API & Socket.IO:** `http://localhost:4000`
+- **Build Web + Server:** `npm run build`
+- **Run Unit + E2E Integration Tests:** `npm test`
 
-1. Open the local URL printed by Vite (e.g. `http://localhost:5173`).
-2. Tap **Switch Seller / Buyer** above the phone frame and pick **`@cardvault_live`** (seller).
-3. Open **`$1 Start Vintage & PSA 10 Slabs Night!`**:
-   - Tap **Go Live** on the right rail to start the simulated live video stream.
-   - Tap **Run Auction** in the bottom dock to start the timer.
-4. Switch account to **`@collector_alex`** (or open a second browser tab):
-   - Drag the yellow **Slide to Bid** slider to place a bid, or tap **Custom** for proxy max bidding.
-   - Tap **Sim Bid** on the right rail to simulate a rival bidder and see `+5s` anti-snipe in action.
-   - Tap **Shop** for Buy-It-Now items and the **Giveaway** pill to enter/draw live giveaways.
+## Android APK & Signed AAB Builds
 
-## Scripts
+The Capacitor Android project lives in `client/android/` (`applicationId: com.shopon.live`) with SHOPON icons, splash screens, and camera/audio WebView permissions configured in `MainActivity.java` and `AndroidManifest.xml`.
 
-- `npm run dev` — Start backend (`tsx watch`) and frontend (`vite`).
-- `npm run build` — Type-check and build both `server` and `client`.
-- `npm test` — Run 6 unit tests for proxy bidding, anti-snipe, sudden death, and seller guards.
+```powershell
+cd client
+npm run build
+npx cap sync android
+cd android
+.\gradlew.bat assembleDebug assembleRelease bundleRelease
+```
+
+Generated build outputs:
+- `client/android/app/build/outputs/apk/debug/app-debug.apk`
+- `client/android/app/build/outputs/apk/release/app-release.apk`
+- `client/android/app/build/outputs/bundle/release/app-release.aab`

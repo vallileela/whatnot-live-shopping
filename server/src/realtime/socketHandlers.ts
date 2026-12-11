@@ -2,9 +2,9 @@ import { Server, Socket } from 'socket.io';
 import { v4 as uuidv4 } from 'uuid';
 import {
   db,
+  mapBidRow,
   mapChatRow,
   mapListingRow,
-  mapOrderRow,
   mapShowRow,
   mapUserRow,
 } from '../db.js';
@@ -16,6 +16,7 @@ import {
   toPublicAuction,
 } from './auctionEngine.js';
 import { GiveawayEngine } from './giveawayEngine.js';
+import { bindNotificationIO, pushNotification } from '../services/notifications.js';
 
 export interface RoomContext {
   io: Server;
@@ -35,10 +36,14 @@ export function createOrderRecord(params: {
   sellerName: string;
   saleType: 'auction' | 'bin';
   amountCents: number;
+  shippingCents?: number;
+  paymentIntentId?: string | null;
 }): Order {
-  const shippingCents = FLAT_SHIPPING_CENTS;
+  const shippingCents = params.shippingCents ?? FLAT_SHIPPING_CENTS;
   const platformFeeCents = Math.round(params.amountCents * PLATFORM_FEE_RATE);
   const sellerPayoutCents = Math.max(0, params.amountCents - platformFeeCents);
+  const now = Date.now();
+
   const order: Order = {
     id: uuidv4(),
     showId: params.showId,
@@ -55,7 +60,10 @@ export function createOrderRecord(params: {
     platformFeeCents,
     sellerPayoutCents,
     status: 'paid',
-    createdAt: Date.now(),
+    trackingNumber: null,
+    paymentIntentId: params.paymentIntentId ?? null,
+    createdAt: now,
+    updatedAt: now,
   };
 
   db.exec('BEGIN');
@@ -65,8 +73,8 @@ export function createOrderRecord(params: {
         id, show_id, show_title, listing_id, listing_title,
         buyer_id, buyer_name, seller_id, seller_name, sale_type,
         amount_cents, shipping_cents, platform_fee_cents, seller_payout_cents,
-        status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        status, tracking_number, payment_intent_id, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       order.id,
       order.showId,
@@ -83,7 +91,10 @@ export function createOrderRecord(params: {
       order.platformFeeCents,
       order.sellerPayoutCents,
       order.status,
+      order.trackingNumber,
+      order.paymentIntentId,
       order.createdAt,
+      order.updatedAt,
     );
 
     const totalCharge = order.amountCents + order.shippingCents;
@@ -104,12 +115,18 @@ export function createOrderRecord(params: {
   return order;
 }
 
+function recordAcceptedBid(auctionId: string, showId: string, listingId: string, userId: string, username: string, amountCents: number): void {
+  db.prepare(`
+    INSERT INTO bids (id, auction_id, show_id, listing_id, user_id, username, amount_cents, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(uuidv4(), auctionId, showId, listingId, userId, username, amountCents, Date.now());
+}
+
 export function initRealtime(io: Server): RoomContext {
-  // Track unique socket IDs per show room for live viewer count
+  bindNotificationIO(io);
+
   const showViewers = new Map<string, Set<string>>();
-  // Track host socket per show for WebRTC peer-to-peer signaling
   const showHosts = new Map<string, string>();
-  // Track pinned BIN listing per show
   const pinnedListingByShow = new Map<string, string>();
 
   const getViewerCount = (showId: string): number => showViewers.get(showId)?.size ?? 0;
@@ -119,7 +136,7 @@ export function initRealtime(io: Server): RoomContext {
       id: uuidv4(),
       showId,
       userId: 'system',
-      username: 'Whatnot Live',
+      username: 'SHOPON Live',
       roleBadge: 'system',
       text,
       createdAt: Date.now(),
@@ -151,10 +168,27 @@ export function initRealtime(io: Server): RoomContext {
         saleType: 'auction',
         amountCents: ended.finalPriceCents,
       });
+
       io.to(`show:${ended.showId}`).emit('auction:ended', {
         auction: publicState,
         order,
       });
+
+      pushNotification({
+        userId: ended.winnerId,
+        type: 'order',
+        title: 'Auction Won!',
+        body: `You won "${ended.title}" for $${(ended.finalPriceCents / 100).toFixed(2)}.`,
+        link: '/orders',
+      });
+      pushNotification({
+        userId: show.sellerId,
+        type: 'order',
+        title: 'Auction Sold!',
+        body: `@${ended.winnerName} won "${ended.title}" for $${(ended.finalPriceCents / 100).toFixed(2)}.`,
+        link: '/studio',
+      });
+
       insertSystemChat(
         ended.showId,
         `SOLD! @${ended.winnerName} won "${ended.title}" for $${(ended.finalPriceCents / 100).toFixed(2)}!`,
@@ -193,10 +227,17 @@ export function initRealtime(io: Server): RoomContext {
   io.on('connection', (socket) => {
     socket.data.joinedShows = new Set<string>();
 
+    socket.on('user:register-socket', (payload: { userId?: string }) => {
+      if (payload?.userId) {
+        socket.join(`user:${payload.userId}`);
+      }
+    });
+
     socket.on('show:join', (payload: { showId: string; userId?: string }) => {
       const { showId, userId } = payload;
       if (!showId) return;
 
+      if (userId) socket.join(`user:${userId}`);
       socket.join(`show:${showId}`);
       (socket.data.joinedShows as Set<string>).add(showId);
 
@@ -216,12 +257,21 @@ export function initRealtime(io: Server): RoomContext {
         .all(showId)
         .map((r) => mapListingRow(r as Record<string, unknown>));
 
+      const activeAuction = auctionEngine.getActiveAuction(showId);
+      const recentBids = activeAuction
+        ? db
+            .prepare('SELECT * FROM bids WHERE auction_id = ? ORDER BY created_at DESC LIMIT 20')
+            .all(activeAuction.id)
+            .map((r) => mapBidRow(r as Record<string, unknown>))
+        : [];
+
       const pinnedListingId = pinnedListingByShow.get(showId) ?? null;
 
       socket.emit('show:state', {
         showId,
         viewerCount,
-        auction: auctionEngine.getActiveAuction(showId),
+        auction: activeAuction,
+        bids: recentBids,
         giveaway: giveawayEngine.getGiveaway(showId),
         hasEnteredGiveaway: userId ? giveawayEngine.hasEntered(showId, userId) : false,
         pinnedListingId,
@@ -246,6 +296,7 @@ export function initRealtime(io: Server): RoomContext {
       if (!userRow || !showRow) return;
 
       const user = mapUserRow(userRow);
+      if (user.isBanned) return;
       const show = mapShowRow(showRow);
 
       const msg: ChatMessage = {
@@ -328,6 +379,7 @@ export function initRealtime(io: Server): RoomContext {
           if (!userRow || !showRow) throw new Error('User or show not found.');
 
           const user = mapUserRow(userRow);
+          if (user.isBanned) throw new Error('Account is suspended.');
           const show = mapShowRow(showRow);
 
           if (user.balanceCents < payload.maxBidCents) {
@@ -345,6 +397,25 @@ export function initRealtime(io: Server): RoomContext {
           if (!result.accepted) {
             ack?.({ ok: false, error: result.reason });
             return;
+          }
+
+          recordAcceptedBid(
+            result.auction.id,
+            show.id,
+            result.auction.listingId,
+            user.id,
+            user.username,
+            result.auction.currentBidCents,
+          );
+
+          if (result.outbidUserId && result.outbidUserId !== user.id) {
+            pushNotification({
+              userId: result.outbidUserId,
+              type: 'bid',
+              title: 'You were outbid!',
+              body: `"${result.auction.title}" is now at $${(result.auction.currentBidCents / 100).toFixed(2)}.`,
+              link: `/shows/${show.id}`,
+            });
           }
 
           io.to(`show:${show.id}`).emit('auction:updated', {
@@ -373,7 +444,7 @@ export function initRealtime(io: Server): RoomContext {
           }
           const show = mapShowRow(showRow);
           const botCandidates = db
-            .prepare("SELECT * FROM users WHERE role = 'buyer' AND id != ?")
+            .prepare("SELECT * FROM users WHERE role = 'buyer' AND id != ? AND is_banned = 0")
             .all(show.sellerId) as Array<Record<string, unknown>>;
           const bots = botCandidates.map(mapUserRow);
           const bot = bots.find((b) => b.id !== active.highBidderId) ?? bots[0];
@@ -389,6 +460,15 @@ export function initRealtime(io: Server): RoomContext {
           if (!result.accepted) {
             return ack?.({ ok: false, error: result.reason });
           }
+
+          recordAcceptedBid(
+            result.auction.id,
+            show.id,
+            result.auction.listingId,
+            bot.id,
+            bot.username,
+            result.auction.currentBidCents,
+          );
 
           io.to(`show:${show.id}`).emit('auction:updated', {
             auction: result.auction,
@@ -469,6 +549,10 @@ export function initRealtime(io: Server): RoomContext {
             throw new Error('Sold out!');
           }
 
+          if (listing.productId) {
+            db.prepare('UPDATE products SET stock = MAX(0, stock - 1) WHERE id = ?').run(listing.productId);
+          }
+
           const order = createOrderRecord({
             showId: show.id,
             showTitle: show.title,
@@ -489,6 +573,13 @@ export function initRealtime(io: Server): RoomContext {
 
           io.to(`show:${show.id}`).emit('listings:updated', updatedListings);
           io.to(`show:${show.id}`).emit('bin:purchased', { order });
+          pushNotification({
+            userId: show.sellerId,
+            type: 'order',
+            title: 'Live BIN Sale!',
+            body: `@${user.username} purchased "${listing.title}".`,
+            link: '/studio',
+          });
           insertSystemChat(
             show.id,
             `@${user.username} bought "${listing.title}" (Buy It Now) for $${(listing.priceCents / 100).toFixed(2)}!`,
@@ -515,7 +606,7 @@ export function initRealtime(io: Server): RoomContext {
         }
         const giveaway = giveawayEngine.startGiveaway(show.id, payload.title);
         io.to(`show:${show.id}`).emit('giveaway:updated', giveaway);
-        insertSystemChat(show.id, `GIVEAWAY OPEN: "${giveaway.title}" — click Enter Giveaway!`);
+        insertSystemChat(show.id, `GIVEAWAY OPEN: "${giveaway.title}" — tap to enter!`);
         ack?.({ ok: true });
       },
     );
@@ -564,7 +655,7 @@ export function initRealtime(io: Server): RoomContext {
       },
     );
 
-    // WebRTC peer-to-peer signaling for local live video broadcast (host <-> viewers)
+    // WebRTC peer-to-peer signaling for live video broadcast
     socket.on('rtc:host-ready', (payload: { showId: string }) => {
       if (!payload?.showId) return;
       showHosts.set(payload.showId, socket.id);

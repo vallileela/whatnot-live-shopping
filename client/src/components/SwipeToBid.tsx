@@ -7,10 +7,6 @@ interface SwipeToBidProps {
   onSwipeSuccess: () => Promise<void> | void;
 }
 
-/**
- * Signature Whatnot mobile "Slide to Bid >>" gesture control.
- * Supports smooth pointer drag (touch & mouse) plus a quick-tap fallback on the right label.
- */
 export const SwipeToBid: React.FC<SwipeToBidProps> = ({
   label,
   disabled,

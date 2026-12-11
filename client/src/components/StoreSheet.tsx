@@ -52,9 +52,9 @@ export const StoreSheet: React.FC<StoreSheetProps> = ({
               style={{
                 padding: '6px 12px',
                 fontSize: '0.76rem',
-                background: tab === t ? 'var(--accent)' : 'rgba(255,255,255,0.08)',
-                borderColor: tab === t ? 'var(--accent)' : 'rgba(255,255,255,0.14)',
-                color: tab === t ? '#111216' : '#ffffff',
+                background: tab === t ? 'var(--brand-gradient)' : 'rgba(255,255,255,0.08)',
+                borderColor: tab === t ? 'transparent' : 'rgba(255,255,255,0.14)',
+                color: '#ffffff',
               }}
             >
               {t === 'auction' ? 'Auctions' : t === 'bin' ? 'Buy Now' : 'Sold'}

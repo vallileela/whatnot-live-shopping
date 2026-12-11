@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, Bookmark, Eye } from 'lucide-react';
+import { BadgeCheck, Eye } from 'lucide-react';
 import { Show } from '../types';
 import { formatMoney } from '../lib/api';
 
@@ -21,25 +21,12 @@ export const ShowCard: React.FC<{ show: Show }> = ({ show }) => {
               {show.status === 'upcoming' ? 'UPCOMING' : 'ENDED'}
             </span>
           )}
-          <span
-            style={{
-              width: 26,
-              height: 26,
-              borderRadius: 999,
-              background: 'rgba(17,18,22,0.55)',
-              display: 'grid',
-              placeItems: 'center',
-              color: '#fff',
-            }}
-          >
-            <Bookmark size={13} />
-          </span>
         </div>
 
         {show.activeAuction && show.activeAuction.status === 'live' && (
           <div className="wn-card-bid-overlay">
             <span>Live Bid</span>
-            <span style={{ color: 'var(--accent)' }}>
+            <span style={{ color: '#ffe600' }}>
               {formatMoney(show.activeAuction.currentBidCents)}
             </span>
           </div>
@@ -50,14 +37,14 @@ export const ShowCard: React.FC<{ show: Show }> = ({ show }) => {
         <div className="wn-seller-line">
           <span
             className="avatar-circle"
-            style={{ width: 18, height: 18, fontSize: '0.62rem', background: '#111216' }}
+            style={{ width: 18, height: 18, fontSize: '0.62rem', background: '#ff245b' }}
           >
             {initial}
           </span>
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
             {show.sellerName}
           </span>
-          <BadgeCheck size={13} color="#2563eb" />
+          <BadgeCheck size={13} color="#3b82f6" />
         </div>
 
         <div className="wn-card-title">{show.title}</div>

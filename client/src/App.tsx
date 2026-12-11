@@ -1,17 +1,22 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { api } from './lib/api';
-import { User, UserRole } from './types';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { api, getStoredToken, setStoredToken } from './lib/api';
+import { getSocket } from './lib/socket';
+import { NotificationItem, User, UserRole } from './types';
 import { Navbar } from './components/Navbar';
 import { BottomTabBar } from './components/BottomTabBar';
 import { AuthModal } from './components/AuthModal';
-import { HomePage } from './pages/HomePage';
+import { FeedPage } from './pages/FeedPage';
+import { BrowsePage } from './pages/BrowsePage';
+import { ProductDetailPage } from './pages/ProductDetailPage';
+import { SellerProfilePage } from './pages/SellerProfilePage';
 import { ShowRoomPage } from './pages/ShowRoomPage';
 import { SellerStudioPage } from './pages/SellerStudioPage';
+import { CartPage } from './pages/CartPage';
 import { OrdersPage } from './pages/OrdersPage';
+import { NotificationsPage } from './pages/NotificationsPage';
+import { AdminPage } from './pages/AdminPage';
 import { ProfilePage } from './pages/ProfilePage';
-
-const STORAGE_USER_KEY = 'whatnot_mvp_user_id';
 
 interface ShellProps {
   users: User[];
@@ -19,12 +24,23 @@ interface ShellProps {
   searchQuery: string;
   onSearchChange: (q: string) => void;
   onOpenAuth: () => void;
+  onDemoLogin: (u: User) => Promise<void>;
+  onLogin: (identifier: string, password: string) => Promise<void>;
+  onRegister: (payload: {
+    username: string;
+    email: string;
+    password: string;
+    displayName: string;
+    role: UserRole;
+  }) => Promise<void>;
   onTopUp: () => void;
-  onSelectUser: (u: User) => void;
   onRefreshUser: () => void;
+  onUserUpdated: (u: User) => void;
   showAuthModal: boolean;
   onCloseAuth: () => void;
-  onCreateOrLogin: (username: string, displayName: string, role: UserRole) => Promise<void>;
+  cartCount: number;
+  unreadNotifications: number;
+  onRefreshCounts: () => void;
 }
 
 const MobileShell: React.FC<ShellProps> = ({
@@ -33,49 +49,106 @@ const MobileShell: React.FC<ShellProps> = ({
   searchQuery,
   onSearchChange,
   onOpenAuth,
+  onDemoLogin,
+  onLogin,
+  onRegister,
   onTopUp,
-  onSelectUser,
   onRefreshUser,
+  onUserUpdated,
   showAuthModal,
   onCloseAuth,
-  onCreateOrLogin,
+  cartCount,
+  unreadNotifications,
+  onRefreshCounts,
 }) => {
   const location = useLocation();
-  const inLiveRoom = location.pathname.startsWith('/shows/');
+  const navigate = useNavigate();
+
+  const path = location.pathname;
+  const inLiveRoom = path.startsWith('/shows/');
+  const inVerticalFeed = path === '/';
+  const isWideWorkspace = path.startsWith('/studio') || path.startsWith('/admin');
 
   return (
     <div className="device-stage">
-      {/* Compact desktop-only helper bar above the mobile frame */}
       <div className="desktop-demo-bar">
         <span>
-          <strong>Mobile Preview</strong> ·{' '}
+          <strong>SHOPON Live Commerce</strong> ·{' '}
           {currentUser ? `@${currentUser.username} (${currentUser.role})` : 'Guest'}
         </span>
-        <button
-          type="button"
-          className="wn-btn wn-btn-yellow"
-          style={{ padding: '4px 10px', fontSize: '0.72rem' }}
-          onClick={onOpenAuth}
-        >
-          Switch Seller / Buyer
-        </button>
+        <div style={{ display: 'flex', gap: 6 }}>
+          {currentUser?.role === 'admin' && (
+            <button
+              type="button"
+              className="wn-btn"
+              style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+              onClick={() => navigate('/admin')}
+            >
+              Admin
+            </button>
+          )}
+          <button
+            type="button"
+            className="wn-btn wn-btn-brand"
+            style={{ padding: '4px 10px', fontSize: '0.72rem' }}
+            onClick={onOpenAuth}
+          >
+            Switch Account / Sign In
+          </button>
+        </div>
       </div>
 
-      <div className="phone-frame">
-        {!inLiveRoom && (
+      <div className={`phone-frame ${isWideWorkspace ? 'wide' : ''}`}>
+        {!inLiveRoom && !inVerticalFeed && (
           <Navbar
             currentUser={currentUser}
             searchQuery={searchQuery}
             onSearchChange={onSearchChange}
             onOpenAuth={onOpenAuth}
-            onTopUp={onTopUp}
+            cartCount={cartCount}
+            unreadNotifications={unreadNotifications}
+            onOpenCart={() => navigate('/cart')}
+            onOpenNotifications={() => navigate('/notifications')}
           />
         )}
 
-        <main className="app-screen" style={{ background: inLiveRoom ? '#090a0e' : '#ffffff' }}>
+        <main className="app-screen" style={{ background: inLiveRoom || inVerticalFeed ? '#090a0e' : '#ffffff' }}>
           <Routes>
-            <Route path="/" element={<HomePage searchQuery={searchQuery} />} />
-            <Route path="/browse" element={<HomePage searchQuery={searchQuery} />} />
+            <Route
+              path="/"
+              element={
+                <FeedPage
+                  currentUser={currentUser}
+                  onRequireAuth={onOpenAuth}
+                  onCartUpdated={onRefreshCounts}
+                />
+              }
+            />
+            <Route
+              path="/browse"
+              element={
+                <BrowsePage
+                  searchQuery={searchQuery}
+                  currentUser={currentUser}
+                  onRequireAuth={onOpenAuth}
+                  onCartUpdated={onRefreshCounts}
+                />
+              }
+            />
+            <Route
+              path="/products/:id"
+              element={
+                <ProductDetailPage
+                  currentUser={currentUser}
+                  onRequireAuth={onOpenAuth}
+                  onCartUpdated={onRefreshCounts}
+                />
+              }
+            />
+            <Route
+              path="/sellers/:id"
+              element={<SellerProfilePage currentUser={currentUser} onRequireAuth={onOpenAuth} />}
+            />
             <Route
               path="/shows/:id"
               element={
@@ -88,21 +161,36 @@ const MobileShell: React.FC<ShellProps> = ({
             />
             <Route
               path="/studio"
+              element={<SellerStudioPage currentUser={currentUser} onRequireAuth={onOpenAuth} />}
+            />
+            <Route
+              path="/cart"
               element={
-                <SellerStudioPage
+                <CartPage
                   currentUser={currentUser}
                   onRequireAuth={onOpenAuth}
+                  onRefreshUser={onRefreshUser}
+                  onCartUpdated={onRefreshCounts}
                 />
               }
             />
             <Route
               path="/orders"
+              element={<OrdersPage currentUser={currentUser} onRequireAuth={onOpenAuth} />}
+            />
+            <Route
+              path="/notifications"
               element={
-                <OrdersPage
+                <NotificationsPage
                   currentUser={currentUser}
                   onRequireAuth={onOpenAuth}
+                  onNotificationsRead={onRefreshCounts}
                 />
               }
+            />
+            <Route
+              path="/admin"
+              element={<AdminPage currentUser={currentUser} onRequireAuth={onOpenAuth} />}
             />
             <Route
               path="/profile"
@@ -110,9 +198,10 @@ const MobileShell: React.FC<ShellProps> = ({
                 <ProfilePage
                   currentUser={currentUser}
                   users={users}
-                  onSelectUser={onSelectUser}
+                  onDemoLogin={onDemoLogin}
                   onTopUp={onTopUp}
                   onOpenAuth={onOpenAuth}
+                  onUserUpdated={onUserUpdated}
                 />
               }
             />
@@ -125,8 +214,9 @@ const MobileShell: React.FC<ShellProps> = ({
           <AuthModal
             users={users}
             currentUser={currentUser}
-            onSelectUser={onSelectUser}
-            onCreateOrLogin={onCreateOrLogin}
+            onDemoLogin={onDemoLogin}
+            onLogin={onLogin}
+            onRegister={onRegister}
             onClose={onCloseAuth}
           />
         )}
@@ -136,23 +226,80 @@ const MobileShell: React.FC<ShellProps> = ({
 };
 
 export const App: React.FC = () => {
+  const socket = useMemo(() => getSocket(), []);
   const [users, setUsers] = useState<User[]>([]);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showAuthModal, setShowAuthModal] = useState(false);
+  const [cartCount, setCartCount] = useState(0);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const [showSplash, setShowSplash] = useState(true);
 
-  const loadUsers = useCallback(async () => {
+  useEffect(() => {
+    const t = setTimeout(() => setShowSplash(false), 950);
+    return () => clearTimeout(t);
+  }, []);
+
+  const refreshCounts = useCallback(async () => {
+    if (!getStoredToken()) {
+      setCartCount(0);
+      setUnreadNotifications(0);
+      return;
+    }
+    try {
+      const [cart, notifs] = await Promise.all([api.getCart(), api.getNotifications()]);
+      setCartCount(cart.reduce((acc, i) => acc + i.quantity, 0));
+      setUnreadNotifications(notifs.filter((n: NotificationItem) => !n.isRead).length);
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const initSession = useCallback(async () => {
     const list = await api.getUsers();
     setUsers(list);
-    const savedId = localStorage.getItem(STORAGE_USER_KEY);
-    const matched = list.find((u) => u.id === savedId) ?? list.find((u) => u.role === 'buyer') ?? list[0] ?? null;
-    setCurrentUser(matched);
-    if (matched) localStorage.setItem(STORAGE_USER_KEY, matched.id);
+
+    if (getStoredToken()) {
+      try {
+        const me = await api.getMe();
+        setCurrentUser(me);
+        return;
+      } catch {
+        setStoredToken(null);
+      }
+    }
+
+    const savedDemoId = localStorage.getItem('shopon_demo_user_id');
+    const defaultUser = list.find((u) => u.id === savedDemoId) ?? list.find((u) => u.role === 'buyer') ?? list[0];
+    if (defaultUser) {
+      try {
+        const res = await api.demoLogin(defaultUser.id);
+        setStoredToken(res.token);
+        setCurrentUser(res.user);
+        localStorage.setItem('shopon_demo_user_id', res.user.id);
+      } catch {
+        setCurrentUser(defaultUser);
+      }
+    }
   }, []);
 
   useEffect(() => {
-    loadUsers();
-  }, [loadUsers]);
+    initSession();
+  }, [initSession]);
+
+  useEffect(() => {
+    if (!currentUser) return;
+    socket.emit('user:register-socket', { userId: currentUser.id });
+    refreshCounts();
+
+    const onNewNotif = () => {
+      setUnreadNotifications((n) => n + 1);
+    };
+    socket.on('notification:new', onNewNotif);
+    return () => {
+      socket.off('notification:new', onNewNotif);
+    };
+  }, [currentUser, refreshCounts, socket]);
 
   const refreshCurrentUser = useCallback(async () => {
     if (!currentUser) return;
@@ -160,20 +307,41 @@ export const App: React.FC = () => {
       const updated = await api.getUser(currentUser.id);
       setCurrentUser(updated);
       setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      refreshCounts();
     } catch {
-      // ignore transient errors
+      // ignore
     }
-  }, [currentUser]);
+  }, [currentUser, refreshCounts]);
 
-  const handleSelectUser = (user: User) => {
-    setCurrentUser(user);
-    localStorage.setItem(STORAGE_USER_KEY, user.id);
+  const handleDemoLogin = async (user: User) => {
+    localStorage.setItem('shopon_demo_user_id', user.id);
+    try {
+      const res = await api.demoLogin(user.id);
+      setStoredToken(res.token);
+      setCurrentUser(res.user);
+    } catch {
+      // Fallback when connected to legacy backend without /api/auth/demo-login
+      setStoredToken(null);
+      setCurrentUser(user);
+    }
   };
 
-  const handleCreateOrLogin = async (username: string, displayName: string, role: UserRole) => {
-    const user = await api.login(username, displayName, role);
-    setCurrentUser(user);
-    localStorage.setItem(STORAGE_USER_KEY, user.id);
+  const handleLogin = async (identifier: string, password: string) => {
+    const res = await api.login(identifier, password);
+    setStoredToken(res.token);
+    setCurrentUser(res.user);
+  };
+
+  const handleRegister = async (payload: {
+    username: string;
+    email: string;
+    password: string;
+    displayName: string;
+    role: UserRole;
+  }) => {
+    const res = await api.register(payload);
+    setStoredToken(res.token);
+    setCurrentUser(res.user);
     const list = await api.getUsers();
     setUsers(list);
   };
@@ -186,21 +354,35 @@ export const App: React.FC = () => {
   };
 
   return (
-    <BrowserRouter>
-      <MobileShell
-        users={users}
-        currentUser={currentUser}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        onOpenAuth={() => setShowAuthModal(true)}
-        onTopUp={handleTopUp}
-        onSelectUser={handleSelectUser}
-        onRefreshUser={refreshCurrentUser}
-        showAuthModal={showAuthModal}
-        onCloseAuth={() => setShowAuthModal(false)}
-        onCreateOrLogin={handleCreateOrLogin}
-      />
-    </BrowserRouter>
+    <>
+      {showSplash && (
+        <div className="shopon-splash" aria-hidden="true">
+          <img src="/shopon-logo.jpg" alt="SHOPON" />
+          <div style={{ fontWeight: 900, fontSize: '1.4rem', letterSpacing: '0.06em' }}>SHOPON</div>
+        </div>
+      )}
+
+      <BrowserRouter>
+        <MobileShell
+          users={users}
+          currentUser={currentUser}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          onOpenAuth={() => setShowAuthModal(true)}
+          onDemoLogin={handleDemoLogin}
+          onLogin={handleLogin}
+          onRegister={handleRegister}
+          onTopUp={handleTopUp}
+          onRefreshUser={refreshCurrentUser}
+          onUserUpdated={(u) => setCurrentUser(u)}
+          showAuthModal={showAuthModal}
+          onCloseAuth={() => setShowAuthModal(false)}
+          cartCount={cartCount}
+          unreadNotifications={unreadNotifications}
+          onRefreshCounts={refreshCounts}
+        />
+      </BrowserRouter>
+    </>
   );
 };
 

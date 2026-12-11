@@ -1,5 +1,8 @@
 import { Router } from 'express';
 import { db, mapOrderRow } from '../db.js';
+import { AuthedRequest, requireAuth } from '../middleware/auth.js';
+import { pushNotification } from '../services/notifications.js';
+import { OrderStatus } from '../types.js';
 
 export const ordersRouter = Router();
 
@@ -18,23 +21,87 @@ ordersRouter.get('/', (req, res) => {
       .all(sellerId) as Array<Record<string, unknown>>;
   } else {
     rows = db
-      .prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 50')
+      .prepare('SELECT * FROM orders ORDER BY created_at DESC LIMIT 100')
       .all() as Array<Record<string, unknown>>;
   }
 
   res.json(rows.map(mapOrderRow));
 });
 
-ordersRouter.post('/:id/ship', (req, res) => {
-  const { sellerId } = req.body ?? {};
-  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(req.params.id) as Record<string, unknown> | undefined;
+ordersRouter.get('/:id', requireAuth, (req: AuthedRequest, res) => {
+  const id = String(req.params.id);
+  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Record<string, unknown> | undefined;
   if (!row) return res.status(404).json({ error: 'Order not found' });
   const order = mapOrderRow(row);
-  if (order.sellerId !== sellerId) {
+  if (order.buyerId !== req.user!.id && order.sellerId !== req.user!.id && req.user!.role !== 'admin') {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  res.json(order);
+});
+
+ordersRouter.patch('/:id/status', requireAuth, (req: AuthedRequest, res) => {
+  const id = String(req.params.id);
+  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  if (!row) return res.status(404).json({ error: 'Order not found' });
+
+  const order = mapOrderRow(row);
+  if (order.sellerId !== req.user!.id && req.user!.role !== 'admin') {
+    return res.status(403).json({ error: 'Only the seller or admin can update shipping status.' });
+  }
+
+  const nextStatus = String(req.body?.status ?? '') as OrderStatus;
+  if (!['paid', 'packed', 'shipped', 'delivered'].includes(nextStatus)) {
+    return res.status(400).json({ error: 'Invalid status. Use paid, packed, shipped, or delivered.' });
+  }
+
+  const trackingNumber =
+    req.body?.trackingNumber !== undefined
+      ? String(req.body.trackingNumber).trim() || null
+      : order.trackingNumber || (nextStatus === 'shipped' ? `SHP-${order.id.slice(0, 8).toUpperCase()}` : null);
+
+  db.prepare('UPDATE orders SET status = ?, tracking_number = ?, updated_at = ? WHERE id = ?').run(
+    nextStatus,
+    trackingNumber,
+    Date.now(),
+    order.id,
+  );
+
+  pushNotification({
+    userId: order.buyerId,
+    type: 'shipping',
+    title: `Order ${nextStatus.toUpperCase()}`,
+    body: `"${order.listingTitle}" is now ${nextStatus}${trackingNumber ? ` (Tracking: ${trackingNumber})` : ''}.`,
+    link: '/orders',
+  });
+
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id) as Record<string, unknown>;
+  res.json(mapOrderRow(updated));
+});
+
+ordersRouter.post('/:id/ship', requireAuth, (req: AuthedRequest, res) => {
+  const id = String(req.params.id);
+  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  if (!row) return res.status(404).json({ error: 'Order not found' });
+  const order = mapOrderRow(row);
+  if (order.sellerId !== req.user!.id && req.user!.role !== 'admin') {
     return res.status(403).json({ error: 'Only the seller can mark this order shipped.' });
   }
 
-  db.prepare("UPDATE orders SET status = 'shipped' WHERE id = ?").run(order.id);
+  const tracking = `SHP-${order.id.slice(0, 8).toUpperCase()}`;
+  db.prepare("UPDATE orders SET status = 'shipped', tracking_number = COALESCE(tracking_number, ?), updated_at = ? WHERE id = ?").run(
+    tracking,
+    Date.now(),
+    order.id,
+  );
+
+  pushNotification({
+    userId: order.buyerId,
+    type: 'shipping',
+    title: 'Order Shipped!',
+    body: `"${order.listingTitle}" has shipped (Tracking: ${tracking}).`,
+    link: '/orders',
+  });
+
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id) as Record<string, unknown>;
   res.json(mapOrderRow(updated));
 });

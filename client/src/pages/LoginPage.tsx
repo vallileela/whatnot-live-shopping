@@ -85,13 +85,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     <div
       className="mobile-feed-body"
       style={{
-        minHeight: '100%',
-        justifyContent: 'center',
-        padding: '22px 16px',
+        flexShrink: 0,
+        padding: '20px 16px 36px',
         background: 'linear-gradient(180deg, #fff5f8 0%, #ffffff 48%)',
       }}
     >
-      <div className="wn-card-light" style={{ gap: 14, boxShadow: '0 10px 30px rgba(17,18,22,0.06)' }}>
+      <div
+        className="wn-card-light"
+        style={{
+          gap: 14,
+          width: '100%',
+          maxWidth: 420,
+          margin: '8px auto 0',
+          boxShadow: '0 10px 30px rgba(17,18,22,0.06)',
+        }}
+      >
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 6 }}>
           <img
             src="/shopon-logo.jpg"

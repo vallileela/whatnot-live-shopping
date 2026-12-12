@@ -86,7 +86,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       className="mobile-feed-body"
       style={{
         flexShrink: 0,
-        padding: '20px 16px 36px',
+        padding: 'max(20px, env(safe-area-inset-top, 0px)) 16px 36px',
         background: 'linear-gradient(180deg, #fff5f8 0%, #ffffff 48%)',
       }}
     >

@@ -339,7 +339,7 @@ export const App: React.FC = () => {
   const [showSplash, setShowSplash] = useState(true);
 
   useEffect(() => {
-    const t = setTimeout(() => setShowSplash(false), 950);
+    const t = setTimeout(() => setShowSplash(false), 1550);
     return () => clearTimeout(t);
   }, []);
 
@@ -467,8 +467,17 @@ export const App: React.FC = () => {
     <>
       {showSplash && (
         <div className="shopon-splash" aria-hidden="true">
-          <img src="/shopon-logo.jpg" alt="SHOPON" />
-          <div style={{ fontWeight: 900, fontSize: '1.4rem', letterSpacing: '0.06em' }}>SHOPON</div>
+          <div className="shopon-splash-art-wrap">
+            <img
+              src="/shopon-splash-art.jpg"
+              alt="SHOPON Live Shopping"
+              className="shopon-splash-art"
+            />
+            <div className="shopon-splash-brand-pill">
+              <span className="shopon-splash-wordmark">SHOPON</span>
+              <span className="shopon-splash-tagline">LIVE AUCTIONS & DROPS</span>
+            </div>
+          </div>
         </div>
       )}
 

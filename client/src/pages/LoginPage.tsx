@@ -1,7 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Lock, LogIn, Server, UserPlus } from 'lucide-react';
+import {
+  ArrowLeft,
+  Flame,
+  Lock,
+  Mail,
+  Server,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  X,
+  Zap,
+} from 'lucide-react';
 import { getApiBaseUrl, setCustomApiBaseUrl } from '../lib/api';
+import { useBackOverlay } from '../lib/backNav';
 import { User, UserRole } from '../types';
 
 interface LoginPageProps {
@@ -26,6 +38,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [step, setStep] = useState<'options' | 'email'>('options');
   const [identifier, setIdentifier] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -37,6 +50,9 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const [showServerConfig, setShowServerConfig] = useState(false);
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
+  const [legalSheet, setLegalSheet] = useState<'terms' | 'privacy' | null>(null);
+
+  useBackOverlay(Boolean(legalSheet), () => setLegalSheet(null));
 
   const resolveRedirectTarget = (user: User): string => {
     if (!fromPath || fromPath === '/login') {
@@ -75,239 +91,379 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             });
       navigate(resolveRedirectTarget(signedInUser), { replace: true });
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Authentication failed. Please check your credentials.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Authentication failed. Please check your credentials.',
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
+  const switchAuthMode = (nextMode: 'login' | 'register') => {
+    setMode(nextMode);
+    setError(null);
+    if (nextMode === 'login') {
+      setRole('buyer');
+    }
+  };
+
   return (
-    <div
-      className="mobile-feed-body"
-      style={{
-        flexShrink: 0,
-        padding: 'max(20px, env(safe-area-inset-top, 0px)) 16px 36px',
-        background: 'linear-gradient(180deg, #fff5f8 0%, #ffffff 48%)',
-      }}
-    >
-      <div
-        className="wn-card-light"
-        style={{
-          gap: 14,
-          width: '100%',
-          maxWidth: 420,
-          margin: '8px auto 0',
-          boxShadow: '0 10px 30px rgba(17,18,22,0.06)',
-        }}
-      >
-        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 6 }}>
-          <img
-            src="/shopon-logo.jpg"
-            alt="SHOPON"
-            style={{ width: 56, height: 56, borderRadius: 16, boxShadow: '0 8px 20px rgba(245,0,104,0.22)' }}
-          />
-          <h2 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 900, letterSpacing: '-0.02em' }}>
-            {mode === 'login' ? 'Sign In to SHOPON' : 'Create Your SHOPON Account'}
+    <div className="mobile-feed-body shopon-auth-screen">
+      <div className="shopon-auth-container">
+        <div className="shopon-auth-badges">
+          <span className="shopon-auth-chip yellow">
+            <Zap size={12} /> Live Auctions
+          </span>
+          <span className="shopon-auth-chip pink">
+            <Flame size={12} /> Instant Drops
+          </span>
+          <span className="shopon-auth-chip teal">
+            <ShieldCheck size={12} /> Buyer Protection
+          </span>
+        </div>
+
+        <div className="shopon-auth-hero">
+          <div className="shopon-auth-logo-wrap">
+            <img src="/shopon-logo.jpg" alt="SHOPON" />
+          </div>
+          <h2 className="shopon-auth-title">
+            {mode === 'login' ? 'Log in to SHOPON' : 'Sign up for SHOPON'}
           </h2>
-          <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--muted-light)' }}>
+          <p className="shopon-auth-subtitle">
             {mode === 'login'
-              ? 'Access live video shopping, auctions, orders, and seller tools.'
-              : 'Choose a Buyer or Seller account to get started.'}
+              ? 'Watch live sellers, place real-time bids, and score deals.'
+              : 'Create your live buyer or seller account in seconds.'}
           </p>
         </div>
 
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            type="button"
-            className={`wn-btn ${mode === 'login' ? 'wn-btn-brand' : ''}`}
-            style={{ flex: 1 }}
-            onClick={() => {
-              setMode('login');
-              setError(null);
-            }}
-          >
-            <LogIn size={14} />
-            Sign In
-          </button>
-          <button
-            type="button"
-            className={`wn-btn ${mode === 'register' ? 'wn-btn-brand' : ''}`}
-            style={{ flex: 1 }}
-            onClick={() => {
-              setMode('register');
-              setError(null);
-            }}
-          >
-            <UserPlus size={14} />
-            Register
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {mode === 'login' ? (
-            <>
-              <div className="wn-field">
-                <label htmlFor="login-identifier">Email or Username</label>
-                <input
-                  id="login-identifier"
-                  type="text"
-                  autoComplete="username"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="Enter your email or username"
-                  required
-                />
-              </div>
-              <div className="wn-field">
-                <label htmlFor="login-password">Password</label>
-                <input
-                  id="login-password"
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter your password"
-                  required
-                />
-              </div>
-            </>
-          ) : (
-            <>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <div className="wn-field">
-                  <label htmlFor="reg-username">Username</label>
-                  <input
-                    id="reg-username"
-                    type="text"
-                    autoComplete="username"
-                    value={username}
-                    onChange={(e) => setUsername(e.target.value)}
-                    placeholder="e.g. alex_drops"
-                    minLength={3}
-                    required
-                  />
-                </div>
-                <div className="wn-field">
-                  <label htmlFor="reg-role">Account Type</label>
-                  <select
-                    id="reg-role"
-                    value={role}
-                    onChange={(e) => setRole(e.target.value as UserRole)}
-                  >
-                    <option value="buyer">Buyer</option>
-                    <option value="seller">Seller</option>
-                  </select>
-                </div>
-              </div>
-              <div className="wn-field">
-                <label htmlFor="reg-email">Email</label>
-                <input
-                  id="reg-email"
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  required
-                />
-              </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                <div className="wn-field">
-                  <label htmlFor="reg-display">Display Name</label>
-                  <input
-                    id="reg-display"
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Your Name"
-                  />
-                </div>
-                <div className="wn-field">
-                  <label htmlFor="reg-password">Password (min 6)</label>
-                  <input
-                    id="reg-password"
-                    type="password"
-                    autoComplete="new-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Min 6 chars"
-                    minLength={6}
-                    required
-                  />
-                </div>
-              </div>
-            </>
-          )}
-
-          {error && (
-            <div
-              role="alert"
-              style={{
-                background: '#fff1f2',
-                border: '1px solid #fecdd3',
-                color: '#be123c',
-                fontSize: '0.78rem',
-                fontWeight: 700,
-                borderRadius: 10,
-                padding: '8px 10px',
+        {step === 'options' ? (
+          <div className="shopon-pill-stack">
+            <button
+              type="button"
+              className="shopon-pill-btn dark"
+              onClick={() => {
+                setError(null);
+                setStep('email');
               }}
             >
-              {error}
-            </div>
-          )}
+              <Mail size={18} />
+              Continue with Email
+            </button>
 
-          <button
-            type="submit"
-            className="wn-btn wn-btn-brand"
-            disabled={submitting}
-            style={{ padding: '11px 14px', fontSize: '0.88rem' }}
-          >
-            <Lock size={14} />
-            {submitting ? 'Signing in...' : mode === 'login' ? 'Sign In' : 'Create Account'}
-          </button>
-        </form>
+            <button
+              type="button"
+              className="shopon-pill-btn brand"
+              onClick={() => {
+                setMode('register');
+                setRole('seller');
+                setError(null);
+                setStep('email');
+              }}
+            >
+              <Store size={18} />
+              Continue as Seller
+            </button>
 
-        <div style={{ borderTop: '1px solid var(--border-light)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <button
-            type="button"
-            className="wn-btn"
-            style={{ fontSize: '0.74rem', padding: '6px 10px', justifyContent: 'space-between' }}
-            onClick={() => setShowServerConfig((s) => !s)}
-          >
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Server size={13} /> Backend Server Connection
-            </span>
-            <span style={{ color: 'var(--muted-light)' }}>{showServerConfig ? 'Hide' : 'Configure'}</span>
-          </button>
-          {showServerConfig && (
-            <div style={{ display: 'flex', gap: 6 }}>
-              <input
-                value={apiUrl}
-                onChange={(e) => setApiUrl(e.target.value)}
-                placeholder="https://whatnot-live-backend.onrender.com"
-                style={{
-                  flex: 1,
-                  background: 'var(--surface-light)',
-                  border: '1px solid var(--border-light)',
-                  borderRadius: 10,
-                  padding: '7px 10px',
-                  fontSize: '0.76rem',
-                }}
-              />
+            <button
+              type="button"
+              className="shopon-pill-btn yellow"
+              onClick={() => navigate('/')}
+            >
+              <Sparkles size={18} />
+              Explore Live Drops
+            </button>
+          </div>
+        ) : (
+          <div className="shopon-auth-card">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
               <button
                 type="button"
-                className="wn-btn wn-btn-dark"
                 onClick={() => {
-                  setCustomApiBaseUrl(apiUrl);
-                  window.location.reload();
+                  setStep('options');
+                  setError(null);
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: '4px 0',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                  color: '#374151',
+                  cursor: 'pointer',
                 }}
               >
-                Apply
+                <ArrowLeft size={15} />
+                All options
               </button>
+              <span
+                className={`shopon-auth-chip ${mode === 'register' && role === 'seller' ? 'pink' : 'yellow'}`}
+              >
+                {mode === 'login'
+                  ? 'Email Login'
+                  : role === 'seller'
+                  ? 'Seller Sign Up'
+                  : 'Buyer Sign Up'}
+              </span>
             </div>
-          )}
+
+            <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
+              {mode === 'login' ? (
+                <>
+                  <div className="wn-field">
+                    <label htmlFor="login-identifier">Email or Username</label>
+                    <input
+                      id="login-identifier"
+                      type="text"
+                      autoComplete="username"
+                      value={identifier}
+                      onChange={(e) => setIdentifier(e.target.value)}
+                      placeholder="Enter your email or username"
+                      required
+                    />
+                  </div>
+                  <div className="wn-field">
+                    <label htmlFor="login-password">Password</label>
+                    <input
+                      id="login-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Enter your password"
+                      required
+                    />
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div className="wn-field">
+                      <label htmlFor="reg-username">Username</label>
+                      <input
+                        id="reg-username"
+                        type="text"
+                        autoComplete="username"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="e.g. alex_drops"
+                        minLength={3}
+                        required
+                      />
+                    </div>
+                    <div className="wn-field">
+                      <label htmlFor="reg-role">Account Type</label>
+                      <select
+                        id="reg-role"
+                        value={role}
+                        onChange={(e) => setRole(e.target.value as UserRole)}
+                      >
+                        <option value="buyer">Buyer</option>
+                        <option value="seller">Seller</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="wn-field">
+                    <label htmlFor="reg-email">Email</label>
+                    <input
+                      id="reg-email"
+                      type="email"
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="you@example.com"
+                      required
+                    />
+                  </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                    <div className="wn-field">
+                      <label htmlFor="reg-display">Display Name</label>
+                      <input
+                        id="reg-display"
+                        type="text"
+                        value={displayName}
+                        onChange={(e) => setDisplayName(e.target.value)}
+                        placeholder="Your Name"
+                      />
+                    </div>
+                    <div className="wn-field">
+                      <label htmlFor="reg-password">Password (min 6)</label>
+                      <input
+                        id="reg-password"
+                        type="password"
+                        autoComplete="new-password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Min 6 chars"
+                        minLength={6}
+                        required
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              {error && (
+                <div
+                  role="alert"
+                  style={{
+                    background: '#fff1f2',
+                    border: '1px solid #fecdd3',
+                    color: '#be123c',
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    borderRadius: 10,
+                    padding: '8px 10px',
+                  }}
+                >
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                className="shopon-pill-btn brand"
+                disabled={submitting}
+              >
+                <Lock size={15} />
+                {submitting
+                  ? 'Please wait...'
+                  : mode === 'login'
+                  ? 'Sign In'
+                  : 'Create Account'}
+              </button>
+            </form>
+          </div>
+        )}
+
+        <div className="shopon-auth-footer">
+          <div style={{ fontSize: '0.86rem', color: '#4b5563', fontWeight: 500 }}>
+            {mode === 'login' ? "Don't have an account?" : 'Already have an account?'}
+          </div>
+
+          <button
+            type="button"
+            className="shopon-pill-btn soft"
+            onClick={() => switchAuthMode(mode === 'login' ? 'register' : 'login')}
+          >
+            {mode === 'login' ? 'Sign Up' : 'Log In'}
+          </button>
+
+          <p className="shopon-auth-legal">
+            By continuing, you agree to our{' '}
+            <button
+              type="button"
+              className="shopon-legal-link"
+              onClick={() => setLegalSheet('terms')}
+            >
+              Terms of Service
+            </button>{' '}
+            and{' '}
+            <button
+              type="button"
+              className="shopon-legal-link"
+              onClick={() => setLegalSheet('privacy')}
+            >
+              Privacy Policy
+            </button>
+          </p>
+
+          <div style={{ width: '100%', paddingTop: 4 }}>
+            <button
+              type="button"
+              className="wn-btn"
+              style={{
+                width: '100%',
+                fontSize: '0.72rem',
+                padding: '6px 12px',
+                justifyContent: 'space-between',
+                background: 'rgba(255,255,255,0.8)',
+              }}
+              onClick={() => setShowServerConfig((s) => !s)}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Server size={13} /> Backend Server Connection
+              </span>
+              <span style={{ color: 'var(--muted-light)' }}>
+                {showServerConfig ? 'Hide' : 'Configure'}
+              </span>
+            </button>
+            {showServerConfig && (
+              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                <input
+                  value={apiUrl}
+                  onChange={(e) => setApiUrl(e.target.value)}
+                  placeholder="https://whatnot-live-backend.onrender.com"
+                  style={{
+                    flex: 1,
+                    background: '#ffffff',
+                    border: '1px solid var(--border-light)',
+                    borderRadius: 10,
+                    padding: '7px 10px',
+                    fontSize: '16px',
+                  }}
+                />
+                <button
+                  type="button"
+                  className="wn-btn wn-btn-dark"
+                  onClick={() => {
+                    setCustomApiBaseUrl(apiUrl);
+                    window.location.reload();
+                  }}
+                >
+                  Apply
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
+
+      {legalSheet && (
+        <div
+          className="sheet-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={legalSheet === 'terms' ? 'Terms of Service' : 'Privacy Policy'}
+          onClick={() => setLegalSheet(null)}
+        >
+          <div className="sheet-panel" onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+              <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900 }}>
+                {legalSheet === 'terms' ? 'SHOPON Terms of Service' : 'SHOPON Privacy Policy'}
+              </h3>
+              <button
+                type="button"
+                className="wn-btn"
+                style={{ padding: '6px 8px' }}
+                aria-label="Close"
+                onClick={() => setLegalSheet(null)}
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <div style={{ fontSize: '0.84rem', lineHeight: 1.5, color: '#374151', marginTop: 8 }}>
+              {legalSheet === 'terms' ? (
+                <p style={{ margin: 0 }}>
+                  All live auction bids placed on SHOPON are binding commitments to purchase when you
+                  are the highest bidder at auction close. Sellers must accurately represent item
+                  condition and ship confirmed orders promptly with valid tracking.
+                </p>
+              ) : (
+                <p style={{ margin: 0 }}>
+                  SHOPON stores only the account details, session tokens, live chat messages, and
+                  order history needed to run live video streams, real-time auctions, and fulfillment.
+                  Tokens stay on your device until you sign out.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

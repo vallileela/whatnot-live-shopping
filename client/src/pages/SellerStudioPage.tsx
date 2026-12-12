@@ -6,12 +6,12 @@ import { Order, OrderStatus, Product, Show, User } from '../types';
 
 interface SellerStudioPageProps {
   currentUser: User | null;
-  onRequireAuth: () => void;
+  onLogout: () => void;
 }
 
 export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
   currentUser,
-  onRequireAuth,
+  onLogout,
 }) => {
   const [tab, setTab] = useState<'overview' | 'products' | 'shows' | 'orders'>('overview');
   const [myShows, setMyShows] = useState<Show[]>([]);
@@ -76,32 +76,25 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
   }, [loadData]);
 
   if (!currentUser) {
-    return (
-      <div className="mobile-feed-body">
-        <div className="wn-card-light">
-          <h3 style={{ margin: 0 }}>SHOPON Seller Studio</h3>
-          <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--muted-light)' }}>
-            Sign in with a seller account (e.g. <strong>@cardvault_live</strong>) to manage products, schedule live shows, run auctions, and ship orders.
-          </p>
-          <button type="button" className="wn-btn wn-btn-brand" onClick={onRequireAuth}>
-            Sign In / Switch Account
-          </button>
-        </div>
-      </div>
-    );
+    return null;
   }
 
   if (currentUser.role === 'buyer') {
     return (
       <div className="mobile-feed-body">
         <div className="wn-card-light">
-          <h3 style={{ margin: 0 }}>Seller Account Required</h3>
+          <h3 style={{ margin: 0 }}>Seller Dashboard Restricted</h3>
           <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--muted-light)' }}>
-            You are signed in as a buyer (<strong>@{currentUser.username}</strong>). Switch to a seller account or register a seller account to host shows and sell products.
+            You are signed in as a buyer (<strong>@{currentUser.username}</strong>). Buyer and Seller dashboards are separated. Log out and sign in or register with a seller account to manage products and host shows.
           </p>
-          <button type="button" className="wn-btn wn-btn-brand" onClick={onRequireAuth}>
-            Switch to Seller Account
-          </button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="wn-btn wn-btn-brand" onClick={onLogout}>
+              Log Out & Sign In as Seller
+            </button>
+            <Link to="/" className="wn-btn">
+              Back to Home
+            </Link>
+          </div>
         </div>
       </div>
     );

@@ -260,8 +260,9 @@ export function initRealtime(io: Server): RoomContext {
       io.to('feed:lobby').emit('feed:viewerCount', { showId, viewerCount });
 
       const recentChat = db
-        .prepare('SELECT * FROM chat_messages WHERE show_id = ? ORDER BY created_at ASC LIMIT 100')
+        .prepare('SELECT * FROM chat_messages WHERE show_id = ? ORDER BY created_at DESC LIMIT 100')
         .all(showId)
+        .reverse()
         .map((r) => mapChatRow(r as Record<string, unknown>));
 
       const listings = db
@@ -299,35 +300,51 @@ export function initRealtime(io: Server): RoomContext {
       removeSocketFromShow(socket, payload.showId);
     });
 
-    socket.on('chat:send', (payload: { showId: string; userId: string; text: string }) => {
-      const text = payload?.text?.trim();
-      if (!payload?.showId || !payload?.userId || !text) return;
+    socket.on(
+      'chat:send',
+      (
+        payload: { showId: string; userId: string; text: string },
+        ack?: (res: { ok: boolean; error?: string; message?: ChatMessage }) => void,
+      ) => {
+        const text = payload?.text?.trim();
+        if (!payload?.showId || !payload?.userId || !text) {
+          ack?.({ ok: false, error: 'Message cannot be empty.' });
+          return;
+        }
 
-      const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.userId) as Record<string, unknown> | undefined;
-      const showRow = db.prepare('SELECT * FROM shows WHERE id = ?').get(payload.showId) as Record<string, unknown> | undefined;
-      if (!userRow || !showRow) return;
+        const userRow = db.prepare('SELECT * FROM users WHERE id = ?').get(payload.userId) as Record<string, unknown> | undefined;
+        const showRow = db.prepare('SELECT * FROM shows WHERE id = ?').get(payload.showId) as Record<string, unknown> | undefined;
+        if (!userRow || !showRow) {
+          ack?.({ ok: false, error: 'Show or user session not found.' });
+          return;
+        }
 
-      const user = mapUserRow(userRow);
-      if (user.isBanned) return;
-      const show = mapShowRow(showRow);
+        const user = mapUserRow(userRow);
+        if (user.isBanned) {
+          ack?.({ ok: false, error: 'Account is suspended from chat.' });
+          return;
+        }
+        const show = mapShowRow(showRow);
 
-      const msg: ChatMessage = {
-        id: uuidv4(),
-        showId: show.id,
-        userId: user.id,
-        username: user.username,
-        roleBadge: user.id === show.sellerId ? 'host' : 'buyer',
-        text: text.slice(0, 400),
-        createdAt: Date.now(),
-      };
+        const msg: ChatMessage = {
+          id: uuidv4(),
+          showId: show.id,
+          userId: user.id,
+          username: user.username,
+          roleBadge: user.id === show.sellerId ? 'host' : 'buyer',
+          text: text.slice(0, 400),
+          createdAt: Date.now(),
+        };
 
-      db.prepare(`
-        INSERT INTO chat_messages (id, show_id, user_id, username, role_badge, text, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-      `).run(msg.id, msg.showId, msg.userId, msg.username, msg.roleBadge, msg.text, msg.createdAt);
+        db.prepare(`
+          INSERT INTO chat_messages (id, show_id, user_id, username, role_badge, text, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?)
+        `).run(msg.id, msg.showId, msg.userId, msg.username, msg.roleBadge, msg.text, msg.createdAt);
 
-      io.to(`show:${show.id}`).emit('chat:message', msg);
-    });
+        io.to(`show:${show.id}`).emit('chat:message', msg);
+        ack?.({ ok: true, message: msg });
+      },
+    );
 
     socket.on(
       'auction:start',

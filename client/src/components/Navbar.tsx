@@ -1,12 +1,14 @@
-import React from 'react';
-import { Bell, Search, ShoppingCart, User as UserIcon } from 'lucide-react';
+import React, { useState } from 'react';
+import { Bell, LogIn, LogOut, Package, Search, Shield, ShoppingBag, ShoppingCart, Store, User as UserIcon } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { User } from '../types';
+import { useBackOverlay } from '../lib/backNav';
 
 interface NavbarProps {
   currentUser: User | null;
   searchQuery: string;
   onSearchChange: (value: string) => void;
-  onOpenAuth: () => void;
+  onLogout: () => void;
   cartCount: number;
   unreadNotifications: number;
   onOpenCart: () => void;
@@ -17,12 +19,17 @@ export const Navbar: React.FC<NavbarProps> = ({
   currentUser,
   searchQuery,
   onSearchChange,
-  onOpenAuth,
+  onLogout,
   cartCount,
   unreadNotifications,
   onOpenCart,
   onOpenNotifications,
 }) => {
+  const navigate = useNavigate();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useBackOverlay(menuOpen, () => setMenuOpen(false));
+
   return (
     <header className="wn-header" style={{ paddingBottom: 10 }}>
       <div className="wn-header-top" style={{ gap: 8 }}>
@@ -33,6 +40,7 @@ export const Navbar: React.FC<NavbarProps> = ({
             placeholder="Search SHOPON"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
+            aria-label="Search SHOPON"
           />
         </div>
 
@@ -96,27 +104,157 @@ export const Navbar: React.FC<NavbarProps> = ({
           )}
         </button>
 
-        <button
-          type="button"
-          onClick={onOpenAuth}
-          aria-label="Switch account"
-          style={{
-            width: 34,
-            height: 34,
-            borderRadius: 999,
-            border: '2px solid #ffe600',
-            background: '#111216',
-            color: '#ffe600',
-            display: 'grid',
-            placeItems: 'center',
-            cursor: 'pointer',
-            fontWeight: 900,
-            fontSize: '0.78rem',
-            flexShrink: 0,
-          }}
-        >
-          {currentUser ? currentUser.username[0].toUpperCase() : <UserIcon size={16} />}
-        </button>
+        {currentUser ? (
+          <div style={{ position: 'relative' }}>
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-label="Account menu"
+              aria-expanded={menuOpen}
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 999,
+                border: '2px solid #ffe600',
+                background: currentUser.avatarColor || '#111216',
+                color: '#ffffff',
+                display: 'grid',
+                placeItems: 'center',
+                cursor: 'pointer',
+                fontWeight: 900,
+                fontSize: '0.78rem',
+                flexShrink: 0,
+              }}
+            >
+              {currentUser.username[0].toUpperCase()}
+            </button>
+
+            {menuOpen && (
+              <>
+                <div
+                  onClick={() => setMenuOpen(false)}
+                  style={{ position: 'fixed', inset: 0, zIndex: 49 }}
+                />
+                <div
+                  role="menu"
+                  style={{
+                    position: 'absolute',
+                    right: 0,
+                    top: 42,
+                    width: 220,
+                    background: '#ffffff',
+                    border: '1px solid var(--border-light)',
+                    borderRadius: 14,
+                    boxShadow: '0 14px 36px rgba(15,23,42,0.18)',
+                    padding: 8,
+                    zIndex: 50,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 4,
+                  }}
+                >
+                  <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-light)' }}>
+                    <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>{currentUser.displayName}</div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--muted-light)' }}>
+                      @{currentUser.username} · {currentUser.role.toUpperCase()}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="wn-btn"
+                    style={{ justifyContent: 'flex-start', border: 'none', borderRadius: 9, padding: '8px 10px' }}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      navigate('/profile');
+                    }}
+                  >
+                    <UserIcon size={14} /> My Account
+                  </button>
+                  {currentUser.role === 'seller' || currentUser.role === 'admin' ? (
+                    <button
+                      type="button"
+                      className="wn-btn"
+                      style={{ justifyContent: 'flex-start', border: 'none', borderRadius: 9, padding: '8px 10px' }}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navigate('/studio');
+                      }}
+                    >
+                      <Store size={14} /> Seller Studio
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="wn-btn"
+                        style={{ justifyContent: 'flex-start', border: 'none', borderRadius: 9, padding: '8px 10px' }}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          navigate('/orders');
+                        }}
+                      >
+                        <Package size={14} /> My Orders
+                      </button>
+                      <button
+                        type="button"
+                        className="wn-btn"
+                        style={{ justifyContent: 'flex-start', border: 'none', borderRadius: 9, padding: '8px 10px' }}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          navigate('/cart');
+                        }}
+                      >
+                        <ShoppingBag size={14} /> My Cart
+                      </button>
+                    </>
+                  )}
+                  {currentUser.role === 'admin' && (
+                    <button
+                      type="button"
+                      className="wn-btn"
+                      style={{ justifyContent: 'flex-start', border: 'none', borderRadius: 9, padding: '8px 10px' }}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        navigate('/admin');
+                      }}
+                    >
+                      <Shield size={14} /> Admin Console
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="wn-btn"
+                    style={{
+                      justifyContent: 'flex-start',
+                      border: 'none',
+                      borderRadius: 9,
+                      padding: '8px 10px',
+                      color: '#e11d48',
+                      background: '#fff1f2',
+                      marginTop: 2,
+                    }}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onLogout();
+                    }}
+                  >
+                    <LogOut size={14} /> Log Out
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="wn-btn wn-btn-brand"
+            onClick={() => navigate('/login')}
+            style={{ padding: '6px 11px', fontSize: '0.74rem', flexShrink: 0 }}
+          >
+            <LogIn size={13} />
+            Sign In
+          </button>
+        )}
       </div>
     </header>
   );

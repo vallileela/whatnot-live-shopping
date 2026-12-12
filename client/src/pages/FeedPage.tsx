@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { api, formatMoney, resolveMediaUrl } from '../lib/api';
+import { useBackOverlay } from '../lib/backNav';
 import { getSocket } from '../lib/socket';
 import { FeedComment, FeedItem, PublicAuctionState, User } from '../types';
 
@@ -61,6 +62,8 @@ export const FeedPage: React.FC<FeedPageProps> = ({
   const [commentTargetId, setCommentTargetId] = useState<string | null>(null);
   const [comments, setComments] = useState<FeedComment[]>([]);
   const [commentText, setCommentText] = useState('');
+
+  useBackOverlay(Boolean(commentTargetId), () => setCommentTargetId(null));
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -773,20 +776,13 @@ export const FeedPage: React.FC<FeedPageProps> = ({
                 value={commentText}
                 onChange={(e) => setCommentText(e.target.value)}
                 placeholder={currentUser ? 'Add a comment...' : 'Sign in to comment'}
+                aria-label="Add comment"
               />
               <button
                 type="submit"
-                style={{
-                  width: 28,
-                  height: 28,
-                  borderRadius: 999,
-                  border: 'none',
-                  background: 'var(--brand-gradient)',
-                  color: '#fff',
-                  display: 'grid',
-                  placeItems: 'center',
-                  cursor: 'pointer',
-                }}
+                className="chat-send-btn"
+                disabled={Boolean(currentUser) && !commentText.trim()}
+                aria-label="Send comment"
               >
                 <Send size={13} />
               </button>

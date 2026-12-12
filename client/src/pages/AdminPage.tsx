@@ -55,7 +55,7 @@ export const AdminPage: React.FC<{
             Admin Dashboard (RBAC Protected)
           </h3>
           <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--muted-light)' }}>
-            Access requires the <strong>admin</strong> role. Sign in with <strong>@shopon_admin</strong> (`admin@shopon.live` / `shopon1234`) to inspect platform operations.
+            Access requires an administrator account. Sign in with an admin role to inspect platform operations.
           </p>
           <button type="button" className="wn-btn wn-btn-brand" onClick={onRequireAuth}>
             Sign In as Admin

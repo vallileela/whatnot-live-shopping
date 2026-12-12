@@ -57,6 +57,14 @@ export function setStoredToken(token: string | null): void {
   else localStorage.removeItem(TOKEN_STORAGE_KEY);
 }
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
   const token = getStoredToken();
   const base = getApiBaseUrl();
@@ -70,7 +78,7 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    throw new Error((data as { error?: string }).error || `Request failed (${res.status})`);
+    throw new ApiError((data as { error?: string }).error || `Request failed (${res.status})`, res.status);
   }
   return data as T;
 }
@@ -98,11 +106,6 @@ export const api = {
     request<{ user: User; token: string }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ identifier, password }),
-    }),
-  demoLogin: (userId: string) =>
-    request<{ user: User; token: string }>('/api/auth/demo-login', {
-      method: 'POST',
-      body: JSON.stringify({ userId }),
     }),
   topUp: (userId: string, amountCents = 50000) =>
     request<User>(`/api/auth/users/${userId}/topup`, {

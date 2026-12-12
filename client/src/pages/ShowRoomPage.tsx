@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api, formatMoney } from '../lib/api';
+import { useBackOverlay } from '../lib/backNav';
 import { getSocket } from '../lib/socket';
 import {
   ChatMessage,
@@ -56,7 +57,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
   const navigate = useNavigate();
   const socket = useMemo(() => getSocket(), []);
   const videoRef = useRef<LiveVideoHandle | null>(null);
-  const chatBottomRef = useRef<HTMLDivElement | null>(null);
+  const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   const [show, setShow] = useState<Show | null>(null);
   const [listings, setListings] = useState<Listing[]>([]);
@@ -79,12 +80,19 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
   const [muted, setMuted] = useState(false);
   const [following, setFollowing] = useState(false);
   const [chatText, setChatText] = useState('');
+  const [sendingChat, setSendingChat] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
   const [showStore, setShowStore] = useState(false);
   const [showMaxBidSheet, setShowMaxBidSheet] = useState(false);
   const [customBidDollars, setCustomBidDollars] = useState('');
   const [toast, setToast] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+
+  useBackOverlay(showStore, () => setShowStore(false));
+  useBackOverlay(showMaxBidSheet, () => setShowMaxBidSheet(false));
+  useBackOverlay(streamStatus.mode === 'preview', () => {
+    void videoRef.current?.stopStream();
+  });
 
   const flashToast = (msg: string, ms = 2800) => {
     setToast(msg);
@@ -97,7 +105,10 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
   }, []);
 
   useEffect(() => {
-    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [messages]);
 
   useEffect(() => {
@@ -326,9 +337,30 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
     e.preventDefault();
     if (!currentUser) return onRequireAuth();
     const trimmed = chatText.trim();
-    if (!trimmed) return;
-    socket.emit('chat:send', { showId: show.id, userId: currentUser.id, text: trimmed });
-    setChatText('');
+    if (!trimmed || sendingChat) return;
+    if (!socket.connected) {
+      flashToast('Reconnecting to live chat...');
+      socket.connect();
+      return;
+    }
+    setSendingChat(true);
+    socket.emit(
+      'chat:send',
+      { showId: show.id, userId: currentUser.id, text: trimmed },
+      (res?: { ok: boolean; error?: string; message?: ChatMessage }) => {
+        setSendingChat(false);
+        if (res && !res.ok) {
+          flashToast(res.error || 'Could not send message');
+          return;
+        }
+        setChatText('');
+        if (res?.message) {
+          setMessages((prev) =>
+            prev.some((m) => m.id === res.message!.id) ? prev : [...prev.slice(-120), res.message!],
+          );
+        }
+      },
+    );
   };
 
   const handleGiveawayClick = () => {
@@ -638,61 +670,75 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
         </div>
       )}
 
-      {/* Middle Transparent Chat + Right Action Rail */}
+      {/* Middle Live Buyer-Seller Chat + Right Action Rail */}
       <div className="room-middle-stage">
-        <div className="chat-overlay-col">
-          <div className="chat-scroll-mask">
-            {messages.map((m) => (
-              <div key={m.id} className={`chat-bubble ${m.roleBadge === 'system' ? 'system' : ''}`}>
-                {m.roleBadge === 'system' ? (
-                  <span>{m.text}</span>
-                ) : (
-                  <>
-                    {m.roleBadge === 'host' && (
-                      <span
-                        style={{
-                          background: 'var(--brand-gradient)',
-                          color: '#ffffff',
-                          fontSize: '0.6rem',
-                          fontWeight: 900,
-                          padding: '1px 5px',
-                          borderRadius: 4,
-                          marginRight: 5,
-                        }}
-                      >
-                        HOST
-                      </span>
-                    )}
-                    <strong style={{ color: '#e2e8f0', marginRight: 5 }}>@{m.username}</strong>
-                    <span>{m.text}</span>
-                  </>
-                )}
+        <div className="chat-overlay-col" role="region" aria-label="Live Show Chat">
+          <div ref={chatScrollRef} className="chat-scroll-mask">
+            {messages.length === 0 ? (
+              <div className="chat-bubble" style={{ opacity: 0.78 }}>
+                No messages yet — say hello to @{show.sellerName}!
               </div>
-            ))}
-            <div ref={chatBottomRef} />
+            ) : (
+              messages.map((m) => {
+                const isMine = Boolean(currentUser && m.userId === currentUser.id);
+                const bubbleClass =
+                  m.roleBadge === 'system'
+                    ? 'chat-bubble system'
+                    : `chat-bubble${isMine ? ' mine' : ''}${m.roleBadge === 'host' ? ' host' : ''}`;
+                return (
+                  <div key={m.id} className={bubbleClass}>
+                    {m.roleBadge === 'system' ? (
+                      <span>{m.text}</span>
+                    ) : (
+                      <>
+                        <div className="chat-bubble-meta">
+                          {m.roleBadge === 'host' && (
+                            <span
+                              style={{
+                                background: 'var(--brand-gradient)',
+                                color: '#ffffff',
+                                fontSize: '0.58rem',
+                                fontWeight: 900,
+                                padding: '1px 5px',
+                                borderRadius: 4,
+                              }}
+                            >
+                              HOST
+                            </span>
+                          )}
+                          <strong style={{ color: isMine ? '#ffe600' : '#e2e8f0', fontSize: '0.73rem' }}>
+                            @{m.username}
+                          </strong>
+                          {m.createdAt > 0 && (
+                            <span style={{ fontSize: '0.62rem', color: 'rgba(226,232,240,0.62)' }}>
+                              {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          )}
+                        </div>
+                        <div>{m.text}</div>
+                      </>
+                    )}
+                  </div>
+                );
+              })
+            )}
           </div>
 
           <form className="chat-input-pill" onSubmit={handleSendChat}>
             <input
               value={chatText}
               onChange={(e) => setChatText(e.target.value)}
-              placeholder={currentUser ? 'Say something...' : 'Sign in to chat'}
+              placeholder={currentUser ? 'Message seller or buyers...' : 'Sign in to chat'}
+              maxLength={400}
+              aria-label="Live chat message"
             />
             <button
               type="submit"
-              style={{
-                width: 26,
-                height: 26,
-                borderRadius: 999,
-                border: 'none',
-                background: 'var(--brand-gradient)',
-                color: '#ffffff',
-                display: 'grid',
-                placeItems: 'center',
-                cursor: 'pointer',
-              }}
+              className="chat-send-btn"
+              disabled={sendingChat || (Boolean(currentUser) && !chatText.trim())}
+              aria-label="Send chat message"
             >
-              <Send size={13} />
+              <Send size={14} />
             </button>
           </form>
         </div>

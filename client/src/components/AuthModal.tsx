@@ -1,12 +1,9 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
-import { User, UserRole } from '../types';
-import { formatMoney } from '../lib/api';
+import { UserRole } from '../types';
+import { useBackOverlay } from '../lib/backNav';
 
 interface AuthModalProps {
-  users: User[];
-  currentUser: User | null;
-  onDemoLogin: (user: User) => Promise<void>;
   onLogin: (identifier: string, password: string) => Promise<void>;
   onRegister: (payload: {
     username: string;
@@ -19,9 +16,6 @@ interface AuthModalProps {
 }
 
 export const AuthModal: React.FC<AuthModalProps> = ({
-  users,
-  currentUser,
-  onDemoLogin,
   onLogin,
   onRegister,
   onClose,
@@ -36,19 +30,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  useBackOverlay(true, onClose);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSubmitting(true);
     try {
       if (mode === 'login') {
-        await onLogin(identifier, password);
+        await onLogin(identifier.trim(), password);
       } else {
         await onRegister({
-          username,
-          email,
+          username: username.trim(),
+          email: email.trim(),
           password,
-          displayName: displayName || username,
+          displayName: displayName.trim() || username.trim(),
           role,
         });
       }
@@ -69,7 +65,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <img src="/shopon-logo.jpg" alt="SHOPON" className="wn-logo-img" />
             <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 900 }}>SHOPON Account</h3>
           </div>
-          <button type="button" className="wn-btn" onClick={onClose} style={{ padding: '5px 8px' }}>
+          <button type="button" className="wn-btn" onClick={onClose} style={{ padding: '5px 8px' }} aria-label="Close">
             <X size={15} />
           </button>
         </div>
@@ -101,7 +97,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 <input
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder="buyer1@shopon.live or collector_alex"
+                  placeholder="Enter your email or username"
                   required
                 />
               </div>
@@ -111,7 +107,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Demo password: shopon1234"
+                  placeholder="Enter your password"
                   required
                 />
               </div>
@@ -152,7 +148,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   <input
                     value={displayName}
                     onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Alex"
+                    placeholder="Your Name"
                   />
                 </div>
                 <div className="wn-field">
@@ -161,7 +157,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     type="password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••"
+                    placeholder="Min 6 chars"
                     minLength={6}
                     required
                   />
@@ -174,47 +170,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             {submitting ? 'Please wait...' : mode === 'login' ? 'Sign In to SHOPON' : 'Register & Sign In'}
           </button>
         </form>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, borderTop: '1px solid var(--border-light)', paddingTop: 10 }}>
-          <div style={{ fontSize: '0.72rem', fontWeight: 800, color: 'var(--muted-light)' }}>
-            ONE-TAP DEMO ACCOUNTS (password: shopon1234)
-          </div>
-          {users.map((u) => (
-            <button
-              key={u.id}
-              type="button"
-              className="wn-btn"
-              onClick={async () => {
-                setError(null);
-                setSubmitting(true);
-                try {
-                  await onDemoLogin(u);
-                  onClose();
-                } catch (err) {
-                  setError(err instanceof Error ? err.message : 'Switch failed');
-                } finally {
-                  setSubmitting(false);
-                }
-              }}
-              style={{
-                justifyContent: 'space-between',
-                borderRadius: 12,
-                padding: '8px 11px',
-                borderColor: currentUser?.id === u.id ? 'var(--brand-accent)' : 'var(--border-light)',
-                background: currentUser?.id === u.id ? '#fff1f5' : '#ffffff',
-              }}
-            >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <span className="avatar-circle" style={{ width: 22, height: 22, fontSize: '0.7rem', background: u.avatarColor }}>
-                  {u.username[0].toUpperCase()}
-                </span>
-                <span>@{u.username}</span>
-                <span className="tag-pill">{u.role}</span>
-              </span>
-              <span style={{ fontWeight: 800 }}>{formatMoney(u.balanceCents)}</span>
-            </button>
-          ))}
-        </div>
       </div>
     </div>
   );

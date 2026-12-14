@@ -1,10 +1,13 @@
 import { Router } from 'express';
 import {
   db,
+  getPlatformSettings,
   mapBidRow,
   mapOrderRow,
+  mapPaymentIntentRow,
   mapProductRow,
   mapReportRow,
+  mapShipmentRow,
   mapShowRow,
   mapSuspiciousRow,
   mapUserRow,
@@ -20,6 +23,7 @@ export function createAdminRouter(ctx: RoomContext): Router {
   router.get('/stats', (_req, res) => {
     const usersCount = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c;
     const sellersCount = (db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'seller'").get() as { c: number }).c;
+    const verifiedSellersCount = (db.prepare("SELECT COUNT(*) AS c FROM users WHERE role = 'seller' AND is_verified = 1").get() as { c: number }).c;
     const productsCount = (db.prepare('SELECT COUNT(*) AS c FROM products WHERE is_active = 1').get() as { c: number }).c;
     const liveShowsCount = (db.prepare("SELECT COUNT(*) AS c FROM shows WHERE status = 'live'").get() as { c: number }).c;
     const ordersCount = (db.prepare('SELECT COUNT(*) AS c FROM orders').get() as { c: number }).c;
@@ -30,10 +34,12 @@ export function createAdminRouter(ctx: RoomContext): Router {
     const activeAuctions = ctx.auctionEngine.listActiveAuctions();
     const openReportsCount = (db.prepare("SELECT COUNT(*) AS c FROM reports WHERE status = 'open'").get() as { c: number }).c;
     const suspiciousCount = (db.prepare('SELECT COUNT(*) AS c FROM suspicious_events').get() as { c: number }).c;
+    const shipmentsCount = (db.prepare('SELECT COUNT(*) AS c FROM shipments').get() as { c: number }).c;
 
     res.json({
       usersCount,
       sellersCount,
+      verifiedSellersCount,
       productsCount,
       liveShowsCount,
       ordersCount,
@@ -42,6 +48,7 @@ export function createAdminRouter(ctx: RoomContext): Router {
       activeAuctionsCount: activeAuctions.length,
       openReportsCount,
       suspiciousCount,
+      shipmentsCount,
     });
   });
 
@@ -57,8 +64,14 @@ export function createAdminRouter(ctx: RoomContext): Router {
 
     const role = req.body?.role && ['buyer', 'seller', 'admin'].includes(req.body.role) ? req.body.role : target.role;
     const isBanned = req.body?.isBanned !== undefined ? (req.body.isBanned ? 1 : 0) : (target.isBanned ? 1 : 0);
+    const isVerified = req.body?.isVerified !== undefined ? (req.body.isVerified ? 1 : 0) : (target.isVerified ? 1 : 0);
 
-    db.prepare('UPDATE users SET role = ?, is_banned = ? WHERE id = ?').run(role, isBanned, target.id);
+    db.prepare('UPDATE users SET role = ?, is_banned = ?, is_verified = ? WHERE id = ?').run(
+      role,
+      isBanned,
+      isVerified,
+      target.id,
+    );
     if (isBanned && !target.isBanned) {
       recordSuspiciousEvent({
         userId: target.id,
@@ -135,6 +148,48 @@ export function createAdminRouter(ctx: RoomContext): Router {
   router.get('/suspicious', (_req, res) => {
     const rows = db.prepare('SELECT * FROM suspicious_events ORDER BY created_at DESC LIMIT 100').all();
     res.json(rows.map((r) => mapSuspiciousRow(r as Record<string, unknown>)));
+  });
+
+  router.get('/payments', (_req, res) => {
+    const rows = db.prepare('SELECT * FROM payment_intents ORDER BY created_at DESC LIMIT 100').all();
+    res.json(rows.map((r) => mapPaymentIntentRow(r as Record<string, unknown>)));
+  });
+
+  router.get('/shipments', (_req, res) => {
+    const rows = db.prepare('SELECT * FROM shipments ORDER BY created_at DESC LIMIT 100').all();
+    res.json(rows.map((r) => mapShipmentRow(r as Record<string, unknown>)));
+  });
+
+  router.get('/settings', (_req, res) => {
+    res.json(getPlatformSettings());
+  });
+
+  router.patch('/settings', (req, res) => {
+    if (req.body?.platformFeeRate !== undefined) {
+      const rate = Number(req.body.platformFeeRate);
+      if (!Number.isFinite(rate) || rate < 0 || rate > 0.35) {
+        return res.status(400).json({ error: 'Platform fee rate must be between 0 and 0.35.' });
+      }
+      db.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('platform_fee_rate', ?)").run(String(rate));
+    }
+    if (req.body?.flatShippingCents !== undefined) {
+      const ship = Number(req.body.flatShippingCents);
+      if (!Number.isInteger(ship) || ship < 0 || ship > 50000) {
+        return res.status(400).json({ error: 'Flat shipping cents must be 0..50000.' });
+      }
+      db.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('flat_shipping_cents', ?)").run(String(ship));
+    }
+    if (req.body?.announcement !== undefined) {
+      db.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('announcement', ?)").run(
+        String(req.body.announcement).trim().slice(0, 200),
+      );
+    }
+    if (req.body?.maintenanceMode !== undefined) {
+      db.prepare("INSERT OR REPLACE INTO platform_settings (key, value) VALUES ('maintenance_mode', ?)").run(
+        req.body.maintenanceMode ? '1' : '0',
+      );
+    }
+    res.json(getPlatformSettings());
   });
 
   return router;

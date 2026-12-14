@@ -60,6 +60,11 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
 
   const [show, setShow] = useState<Show | null>(null);
+  const [hostInfo, setHostInfo] = useState<{ avgRating: number | null; reviewCount: number; isVerified: boolean }>({
+    avgRating: null,
+    reviewCount: 0,
+    isVerified: false,
+  });
   const [listings, setListings] = useState<Listing[]>([]);
   const [auction, setAuction] = useState<PublicAuctionState | null>(null);
   const [pinnedListingId, setPinnedListingId] = useState<string | null>(null);
@@ -124,6 +129,18 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
         setListings(data.listings);
         setAuction(data.activeAuction ?? null);
         setViewerCount(data.viewerCount);
+        api
+          .getSellerProfile(data.sellerId)
+          .then((sp) => {
+            if (!cancelled) {
+              setHostInfo({
+                avgRating: sp.avgRating,
+                reviewCount: sp.reviewCount,
+                isVerified: Boolean(sp.seller.isVerified),
+              });
+            }
+          })
+          .catch(() => {});
       })
       .catch(() => {
         if (!cancelled) setShow(null);
@@ -414,9 +431,11 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
           <div style={{ lineHeight: 1.15 }}>
             <div style={{ fontSize: '0.78rem', fontWeight: 800, display: 'flex', alignItems: 'center', gap: 3 }}>
               {show.sellerName}
-              <BadgeCheck size={12} color="#3b82f6" />
+              {hostInfo.isVerified && <BadgeCheck size={12} color="#3b82f6" />}
             </div>
-            <div style={{ fontSize: '0.64rem', color: '#cbd5e1' }}>4.9 ★ · {show.category}</div>
+            <div style={{ fontSize: '0.64rem', color: '#cbd5e1' }}>
+              {hostInfo.avgRating !== null ? `${hostInfo.avgRating.toFixed(1)} ★ (${hostInfo.reviewCount})` : 'Seller'} · {show.category}
+            </div>
           </div>
           {!isHost && (
             <button

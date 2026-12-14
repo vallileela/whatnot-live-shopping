@@ -18,6 +18,9 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
   const [myProducts, setMyProducts] = useState<Product[]>([]);
   const [sellerOrders, setSellerOrders] = useState<Order[]>([]);
   const [questions, setQuestions] = useState<ProductQuestion[]>([]);
+  const [shiprocketConfigured, setShiprocketConfigured] = useState(false);
+  const [carrierDrafts, setCarrierDrafts] = useState<Record<string, string>>({});
+  const [trackingDrafts, setTrackingDrafts] = useState<Record<string, string>>({});
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
   const [storeName, setStoreName] = useState(currentUser?.storeName || currentUser?.displayName || '');
   const [storeLocation, setStoreLocation] = useState(currentUser?.storeLocation || '');
@@ -66,19 +69,21 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
 
   const loadData = useCallback(async () => {
     if (!currentUser) return;
-    const [allShows, products, orders, qs] = await Promise.all([
+    const [allShows, products, orders, qs, cfg] = await Promise.all([
       api.getShows(),
       api.getProducts({ sellerId: currentUser.id, includeDrafts: true }),
       api.getOrders({ sellerId: currentUser.id }),
       currentUser.role === 'seller' || currentUser.role === 'admin'
         ? api.getSellerQuestions().catch(() => [] as ProductQuestion[])
         : Promise.resolve([] as ProductQuestion[]),
+      api.getIntegrations().catch(() => null),
     ]);
     const mine = allShows.filter((s) => s.sellerId === currentUser.id);
     setMyShows(mine);
     setMyProducts(products);
     setSellerOrders(orders);
     setQuestions(qs);
+    if (cfg) setShiprocketConfigured(cfg.integrations.shiprocketConfigured);
     if (!selectedShowId && mine.length > 0) {
       setSelectedShowId(mine[0].id);
     }
@@ -730,6 +735,60 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
                     </button>
                   )}
                 </div>
+                {o.status !== 'cancelled' && o.status !== 'refunded' && o.status !== 'delivered' && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <input
+                      value={carrierDrafts[o.id] || ''}
+                      onChange={(e) => setCarrierDrafts((d) => ({ ...d, [o.id]: e.target.value }))}
+                      placeholder="Courier (e.g. Delhivery / BlueDart)"
+                      style={{ flex: 1, minWidth: 130, background: 'var(--surface-light)', border: '1px solid var(--border-light)', borderRadius: 8, padding: '6px 8px', fontSize: '16px' }}
+                    />
+                    <input
+                      value={trackingDrafts[o.id] || ''}
+                      onChange={(e) => setTrackingDrafts((d) => ({ ...d, [o.id]: e.target.value }))}
+                      placeholder="Actual Tracking / AWB #"
+                      style={{ flex: 1, minWidth: 130, background: 'var(--surface-light)', border: '1px solid var(--border-light)', borderRadius: 8, padding: '6px 8px', fontSize: '16px' }}
+                    />
+                    <button
+                      type="button"
+                      className="wn-btn wn-btn-dark"
+                      style={{ padding: '6px 10px', fontSize: '0.72rem' }}
+                      onClick={async () => {
+                        try {
+                          await api.createShipment(o.id, {
+                            provider: 'manual',
+                            carrierName: carrierDrafts[o.id] || '',
+                            trackingNumber: trackingDrafts[o.id] || '',
+                          });
+                          notify('Shipment & real tracking saved!');
+                          await loadData();
+                        } catch (err) {
+                          notify(err instanceof Error ? err.message : 'Enter courier & tracking number');
+                        }
+                      }}
+                    >
+                      Save Shipment
+                    </button>
+                    {shiprocketConfigured && (
+                      <button
+                        type="button"
+                        className="wn-btn wn-btn-brand"
+                        style={{ padding: '6px 10px', fontSize: '0.72rem' }}
+                        onClick={async () => {
+                          try {
+                            await api.createShipment(o.id, { provider: 'shiprocket' });
+                            notify('Dispatched via Shiprocket!');
+                            await loadData();
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Shiprocket dispatch failed');
+                          }
+                        }}
+                      >
+                        Ship with Shiprocket
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             ))
           )}

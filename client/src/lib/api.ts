@@ -6,17 +6,21 @@ import {
   DirectMessage,
   FeedComment,
   FeedItem,
+  IntegrationsStatus,
   Listing,
   ModerationReport,
   NotificationItem,
   Order,
   OrderStatus,
   PaymentIntent,
+  PlatformSettings,
   Product,
   ProductQuestion,
   ProductSpec,
   PublicAuctionState,
   SellerProfileResponse,
+  SellerReview,
+  ShipmentRecord,
   ShippingAddress,
   Show,
   ShowDetail,
@@ -159,6 +163,11 @@ export const api = {
       method: 'POST',
     }),
   getSellerProfile: (sellerId: string) => request<SellerProfileResponse>(`/api/sellers/${sellerId}`),
+  submitSellerReview: (sellerId: string, payload: { rating: number; comment: string; orderId?: string }) =>
+    request<SellerReview>(`/api/sellers/${sellerId}/reviews`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getWishlist: () => request<Product[]>('/api/wishlist'),
   toggleWishlist: (productId: string) =>
     request<{ wishlisted: boolean }>(`/api/wishlist/${productId}`, { method: 'POST' }),
@@ -296,7 +305,25 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // Cart, Addresses & Checkout
+  // Integrations, Cart, Addresses & Checkout
+  getIntegrations: () =>
+    request<{ integrations: IntegrationsStatus; settings: PlatformSettings }>('/api/config/integrations'),
+  createRazorpayOrder: () =>
+    request<{ paymentIntentId: string; razorpayOrderId: string; keyId: string; amount: number; currency: string }>(
+      '/api/payments/razorpay/order',
+      { method: 'POST' },
+    ),
+  verifyRazorpayPayment: (payload: {
+    paymentIntentId: string;
+    razorpayOrderId: string;
+    razorpayPaymentId: string;
+    razorpaySignature: string;
+    shippingAddress?: string;
+  }) =>
+    request<{ confirmed: boolean; paymentIntentId: string; orders: Order[] }>('/api/payments/razorpay/verify', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getAddresses: () => request<ShippingAddress[]>('/api/addresses'),
   createAddress: (payload: {
     label?: string;
@@ -364,6 +391,16 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ reason }),
     }),
+  createShipment: (
+    orderId: string,
+    payload: { provider: 'manual' | 'shiprocket'; carrierName?: string; trackingNumber?: string },
+  ) =>
+    request<ShipmentRecord>(`/api/orders/${orderId}/shipments`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getOrderTracking: (orderId: string) =>
+    request<{ order: Order; shipments: ShipmentRecord[]; liveTracking: unknown }>(`/api/orders/${orderId}/tracking`),
 
   // Direct Buyer-Seller Messaging & Safety Reports
   getDirectMessages: () =>
@@ -387,7 +424,7 @@ export const api = {
   // Admin
   adminGetStats: () => request<AdminStats>('/api/admin/stats'),
   adminGetUsers: () => request<User[]>('/api/admin/users'),
-  adminUpdateUser: (id: string, payload: { role?: UserRole; isBanned?: boolean }) =>
+  adminUpdateUser: (id: string, payload: { role?: UserRole; isBanned?: boolean; isVerified?: boolean }) =>
     request<User>(`/api/admin/users/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   adminGetProducts: () => request<Product[]>('/api/admin/products'),
   adminDeleteProduct: (id: string) => request<{ ok: boolean }>(`/api/admin/products/${id}`, { method: 'DELETE' }),
@@ -403,4 +440,12 @@ export const api = {
       body: JSON.stringify({ status, adminNotes }),
     }),
   adminGetSuspicious: () => request<SuspiciousEvent[]>('/api/admin/suspicious'),
+  adminGetPayments: () => request<PaymentIntent[]>('/api/admin/payments'),
+  adminGetShipments: () => request<ShipmentRecord[]>('/api/admin/shipments'),
+  adminGetSettings: () => request<PlatformSettings>('/api/admin/settings'),
+  adminUpdateSettings: (payload: Partial<PlatformSettings>) =>
+    request<PlatformSettings>('/api/admin/settings', {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
 };

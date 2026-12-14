@@ -10,6 +10,7 @@ export interface User {
   storeName: string;
   storeLocation: string;
   shippingPolicy: string;
+  isVerified: boolean;
   balanceCents: number;
   role: UserRole;
   isBanned: boolean;
@@ -288,6 +289,37 @@ export interface SuspiciousEvent {
   createdAt: number;
 }
 
+export interface SellerReview {
+  id: string;
+  sellerId: string;
+  buyerId: string;
+  buyerName: string;
+  orderId: string | null;
+  rating: number;
+  comment: string;
+  createdAt: number;
+}
+
+export interface ShipmentRecord {
+  id: string;
+  orderId: string;
+  provider: 'manual' | 'shiprocket';
+  carrierName: string;
+  shipmentId: string | null;
+  trackingNumber: string;
+  labelUrl: string | null;
+  status: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PlatformSettings {
+  platformFeeRate: number;
+  flatShippingCents: number;
+  announcement: string;
+  maintenanceMode: boolean;
+}
+
 export interface PaymentIntent {
   id: string;
   userId: string;
@@ -295,6 +327,9 @@ export interface PaymentIntent {
   shippingCents: number;
   status: 'pending' | 'confirmed' | 'failed';
   methodLabel: string;
+  provider: 'wallet_test' | 'razorpay';
+  providerOrderId?: string | null;
+  providerPaymentId?: string | null;
   createdAt: number;
 }
 

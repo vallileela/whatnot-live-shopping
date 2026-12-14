@@ -3,9 +3,24 @@ import { Link, useNavigate } from 'react-router-dom';
 import { CreditCard, MapPin, ShieldCheck, ShoppingCart, Trash2 } from 'lucide-react';
 import { api, formatMoney, resolveMediaUrl } from '../lib/api';
 import { useBackOverlay } from '../lib/backNav';
-import { CartItem, PaymentIntent, ShippingAddress, User } from '../types';
+import { CartItem, IntegrationsStatus, PaymentIntent, ShippingAddress, User } from '../types';
 
-const SHIPPING_CENTS = 499;
+declare global {
+  interface Window {
+    Razorpay?: new (opts: Record<string, unknown>) => { open: () => void };
+  }
+}
+
+function loadRazorpaySdk(): Promise<boolean> {
+  if (window.Razorpay) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const s = document.createElement('script');
+    s.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    s.onload = () => resolve(true);
+    s.onerror = () => resolve(false);
+    document.body.appendChild(s);
+  });
+}
 
 export const CartPage: React.FC<{
   currentUser: User | null;
@@ -16,6 +31,8 @@ export const CartPage: React.FC<{
   const navigate = useNavigate();
   const [items, setItems] = useState<CartItem[]>([]);
   const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
+  const [shippingCents, setShippingCents] = useState(499);
+  const [integrations, setIntegrations] = useState<IntegrationsStatus | null>(null);
   const [selectedAddrId, setSelectedAddrId] = useState('');
   const [customShippingAddr, setCustomShippingAddr] = useState('');
   const [loading, setLoading] = useState(false);
@@ -30,9 +47,17 @@ export const CartPage: React.FC<{
     if (!currentUser) return;
     setLoading(true);
     try {
-      const [data, addrs] = await Promise.all([api.getCart(), api.getAddresses()]);
+      const [data, addrs, cfg] = await Promise.all([
+        api.getCart(),
+        api.getAddresses(),
+        api.getIntegrations().catch(() => null),
+      ]);
       setItems(data);
       setAddresses(addrs);
+      if (cfg) {
+        setIntegrations(cfg.integrations);
+        setShippingCents(cfg.settings.flatShippingCents);
+      }
       if (addrs.length > 0 && !selectedAddrId) {
         const def = addrs.find((a) => a.isDefault) ?? addrs[0];
         setSelectedAddrId(def.id);
@@ -63,7 +88,7 @@ export const CartPage: React.FC<{
   }
 
   const subtotalCents = items.reduce((acc, i) => acc + i.priceCents * i.quantity, 0);
-  const totalCents = items.length > 0 ? subtotalCents + SHIPPING_CENTS : 0;
+  const totalCents = items.length > 0 ? subtotalCents + shippingCents : 0;
 
   const updateQty = async (itemId: string, qty: number) => {
     setError(null);
@@ -82,10 +107,53 @@ export const CartPage: React.FC<{
     onCartUpdated();
   };
 
+  const resolveSelectedAddressString = (): string => {
+    if (customShippingAddr.trim()) return customShippingAddr.trim();
+    const chosen = addresses.find((a) => a.id === selectedAddrId);
+    return chosen ? `${chosen.fullName}, ${chosen.line1}, ${chosen.city} ${chosen.state} ${chosen.postalCode}` : '';
+  };
+
   const startCheckout = async () => {
     setError(null);
     setBusy(true);
     try {
+      if (methodLabel.startsWith('Razorpay') && integrations?.razorpayConfigured) {
+        const sdkOk = await loadRazorpaySdk();
+        if (!sdkOk || !window.Razorpay) {
+          throw new Error('Could not load Razorpay Checkout SDK.');
+        }
+        const rzpOrder = await api.createRazorpayOrder();
+        const shipAddr = resolveSelectedAddressString();
+        const rzp = new window.Razorpay({
+          key: rzpOrder.keyId,
+          amount: rzpOrder.amount,
+          currency: rzpOrder.currency,
+          name: 'SHOPON Live Commerce',
+          description: `Order for ${items.length} item(s)`,
+          order_id: rzpOrder.razorpayOrderId,
+          prefill: { name: currentUser.displayName, email: currentUser.email },
+          handler: async (resp: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) => {
+            try {
+              await api.verifyRazorpayPayment({
+                paymentIntentId: rzpOrder.paymentIntentId,
+                razorpayOrderId: resp.razorpay_order_id,
+                razorpayPaymentId: resp.razorpay_payment_id,
+                razorpaySignature: resp.razorpay_signature,
+                shippingAddress: shipAddr,
+              });
+              setItems([]);
+              onCartUpdated();
+              onRefreshUser();
+              navigate('/orders');
+            } catch (verErr) {
+              setError(verErr instanceof Error ? verErr.message : 'Payment verification failed');
+            }
+          },
+        });
+        rzp.open();
+        return;
+      }
+
       const res = await api.createCheckoutIntent(methodLabel);
       setIntent(res.paymentIntent);
     } catch (err) {
@@ -178,7 +246,7 @@ export const CartPage: React.FC<{
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.84rem' }}>
               <span>Shipping</span>
-              <span>{formatMoney(SHIPPING_CENTS)}</span>
+              <span>{formatMoney(shippingCents)}</span>
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: '1rem', borderTop: '1px solid var(--border-light)', paddingTop: 8 }}>
               <span>Total</span>
@@ -213,11 +281,24 @@ export const CartPage: React.FC<{
             </div>
 
             <div className="wn-field">
-              <label>Payment Method (Safe Test Mode)</label>
+              <label>
+                Payment Method {integrations?.razorpayConfigured ? '(Razorpay Live / Test)' : '(Safe Test-Mode Wallet)'}
+              </label>
               <select value={methodLabel} onChange={(e) => setMethodLabel(e.target.value)}>
-                <option>Test Mode · SHOPON Card •••• 4242</option>
-                <option>Test Mode · SHOPON Wallet ({formatMoney(currentUser.balanceCents)})</option>
+                {integrations?.razorpayConfigured && (
+                  <option value="Razorpay · UPI / Cards / NetBanking">Razorpay · UPI / Cards / NetBanking</option>
+                )}
+                <option value="Test Mode · SHOPON Card •••• 4242">Test Mode · SHOPON Card •••• 4242</option>
+                <option value="Test Mode · SHOPON Wallet">
+                  Test Mode · SHOPON Wallet ({formatMoney(currentUser.balanceCents)})
+                </option>
               </select>
+              {integrations && !integrations.razorpayConfigured && (
+                <div style={{ fontSize: '0.7rem', color: 'var(--muted-light)', marginTop: 4 }}>
+                  Live Razorpay checkout activates automatically once backend <code>RAZORPAY_KEY_ID</code> &amp;{' '}
+                  <code>RAZORPAY_KEY_SECRET</code> are configured.
+                </div>
+              )}
             </div>
 
             <button type="button" className="wn-btn wn-btn-brand" disabled={busy} onClick={startCheckout} style={{ padding: '11px 14px' }}>

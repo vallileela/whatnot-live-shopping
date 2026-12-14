@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { db, mapProductRow, mapQuestionRow, mapShowRow, mapUserRow } from '../db.js';
+import { db, mapProductRow, mapQuestionRow, mapReviewRow, mapShowRow, mapUserRow } from '../db.js';
 import { AuthedRequest, getOptionalUser, requireAuth, requireRole } from '../middleware/auth.js';
 import { emitFeedRefresh, pushNotification } from '../services/notifications.js';
 
@@ -233,13 +233,87 @@ productsRouter.get('/sellers/:id', (req, res) => {
     .all(seller.id)
     .map((r) => mapShowRow(r as Record<string, unknown>));
 
+  const reviewRows = db
+    .prepare('SELECT * FROM seller_reviews WHERE seller_id = ? ORDER BY created_at DESC LIMIT 50')
+    .all(seller.id) as Array<Record<string, unknown>>;
+  const reviews = reviewRows.map(mapReviewRow);
+  const reviewCount = reviews.length;
+  const avgRating =
+    reviewCount > 0
+      ? Number((reviews.reduce((acc, r) => acc + r.rating, 0) / reviewCount).toFixed(1))
+      : null;
+
   res.json({
     seller,
     followerCount: followerRow.count,
     following,
+    avgRating,
+    reviewCount,
+    reviews,
     products,
     shows,
   });
+});
+
+// Seller Ratings & Reviews
+productsRouter.get('/sellers/:id/reviews', (req, res) => {
+  const rows = db
+    .prepare('SELECT * FROM seller_reviews WHERE seller_id = ? ORDER BY created_at DESC LIMIT 100')
+    .all(String(req.params.id)) as Array<Record<string, unknown>>;
+  const reviews = rows.map(mapReviewRow);
+  const reviewCount = reviews.length;
+  const avgRating =
+    reviewCount > 0
+      ? Number((reviews.reduce((acc, r) => acc + r.rating, 0) / reviewCount).toFixed(1))
+      : null;
+  res.json({ reviews, reviewCount, avgRating });
+});
+
+productsRouter.post('/sellers/:id/reviews', requireAuth, (req: AuthedRequest, res) => {
+  const buyer = req.user!;
+  const sellerId = String(req.params.id);
+  if (buyer.id === sellerId) {
+    return res.status(400).json({ error: 'You cannot review your own store.' });
+  }
+  const sellerRow = db.prepare('SELECT id, username FROM users WHERE id = ?').get(sellerId) as
+    | { id: string; username: string }
+    | undefined;
+  if (!sellerRow) return res.status(404).json({ error: 'Seller not found.' });
+
+  const rating = Number(req.body?.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+    return res.status(400).json({ error: 'Rating must be between 1 and 5 stars.' });
+  }
+  const comment = String(req.body?.comment ?? '').trim().slice(0, 400);
+  const orderId = req.body?.orderId ? String(req.body.orderId).trim() : null;
+
+  const existing = db
+    .prepare('SELECT id FROM seller_reviews WHERE seller_id = ? AND buyer_id = ?')
+    .get(sellerId, buyer.id) as { id: string } | undefined;
+
+  const now = Date.now();
+  const id = existing?.id || `rev-${uuidv4().slice(0, 8)}`;
+  if (existing) {
+    db.prepare(
+      'UPDATE seller_reviews SET rating = ?, comment = ?, order_id = COALESCE(?, order_id), created_at = ? WHERE id = ?',
+    ).run(rating, comment, orderId, now, id);
+  } else {
+    db.prepare(`
+      INSERT INTO seller_reviews (id, seller_id, buyer_id, buyer_name, order_id, rating, comment, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(id, sellerId, buyer.id, buyer.username, orderId, rating, comment, now);
+  }
+
+  pushNotification({
+    userId: sellerId,
+    type: 'follow',
+    title: `New ${rating}★ Store Review`,
+    body: `@${buyer.username}: "${comment || `${rating}/5 stars`}"`,
+    link: `/sellers/${sellerId}`,
+  });
+
+  const saved = db.prepare('SELECT * FROM seller_reviews WHERE id = ?').get(id) as Record<string, unknown>;
+  res.status(existing ? 200 : 201).json(mapReviewRow(saved));
 });
 
 // Product Q&A (Buyer questions & Seller answers)

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, BadgeCheck, Flag, MapPin, MessageCircle, Play, Users } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Flag, MapPin, MessageCircle, Play, Star, Users } from 'lucide-react';
 import { api, formatMoney, resolveMediaUrl } from '../lib/api';
 import { SellerProfileResponse, User } from '../types';
 import { ShowCard } from '../components/ShowCard';
@@ -15,6 +15,9 @@ export const SellerProfilePage: React.FC<{
   const [loading, setLoading] = useState(true);
   const [dmText, setDmText] = useState('');
   const [showMessageBox, setShowMessageBox] = useState(false);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   useEffect(() => {
@@ -57,10 +60,11 @@ export const SellerProfilePage: React.FC<{
             <div>
               <div style={{ fontWeight: 900, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: 4 }}>
                 {data.seller.displayName}
-                <BadgeCheck size={15} color="#3b82f6" />
+                {data.seller.isVerified && <BadgeCheck size={15} color="#3b82f6" />}
               </div>
               <div style={{ fontSize: '0.78rem', color: 'var(--muted-light)' }}>
-                @{data.seller.username} · <Users size={11} style={{ verticalAlign: 'middle' }} /> {data.followerCount} followers
+                @{data.seller.username} · <Users size={11} style={{ verticalAlign: 'middle' }} /> {data.followerCount} followers ·{' '}
+                {data.avgRating !== null ? `${data.avgRating.toFixed(1)} ★ (${data.reviewCount})` : 'No ratings yet'}
               </div>
             </div>
           </div>
@@ -176,6 +180,70 @@ export const SellerProfilePage: React.FC<{
             <strong style={{ color: 'var(--brand-accent)' }}>{formatMoney(p.priceCents)}</strong>
           </Link>
         ))}
+      </div>
+
+      <div className="section-heading">Ratings & Reviews ({data.reviewCount})</div>
+      <div className="wn-card-light" style={{ gap: 10 }}>
+        {currentUser && currentUser.id !== data.seller.id && (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSubmittingReview(true);
+              try {
+                await api.submitSellerReview(data.seller.id, {
+                  rating: reviewRating,
+                  comment: reviewComment.trim(),
+                });
+                setReviewComment('');
+                setData(await api.getSellerProfile(data.seller.id));
+                setStatusMsg('Review submitted!');
+              } finally {
+                setSubmittingReview(false);
+              }
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.78rem', fontWeight: 800 }}>Your Rating:</span>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setReviewRating(n)}
+                  className={`cat-chip ${reviewRating === n ? 'active' : ''}`}
+                  style={{ padding: '4px 8px', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                >
+                  <Star size={12} fill={reviewRating >= n ? 'currentColor' : 'none'} /> {n}
+                </button>
+              ))}
+            </div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <input
+                value={reviewComment}
+                onChange={(e) => setReviewComment(e.target.value)}
+                placeholder="Share your experience with this seller..."
+                style={{ flex: 1, background: 'var(--surface-light)', border: '1px solid var(--border-light)', borderRadius: 10, padding: '8px 10px', fontSize: '16px' }}
+              />
+              <button type="submit" className="wn-btn wn-btn-brand" disabled={submittingReview}>
+                Post Review
+              </button>
+            </div>
+          </form>
+        )}
+
+        {data.reviews.length === 0 ? (
+          <div style={{ fontSize: '0.82rem', color: 'var(--muted-light)' }}>No buyer reviews yet.</div>
+        ) : (
+          data.reviews.map((r) => (
+            <div key={r.id} style={{ borderTop: '1px solid var(--border-light)', paddingTop: 8, fontSize: '0.8rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <strong>@{r.buyerName}</strong>
+                <span style={{ color: '#f59e0b', fontWeight: 900 }}>{'★'.repeat(r.rating)}</span>
+              </div>
+              {r.comment && <div style={{ color: 'var(--muted-light)', marginTop: 2 }}>{r.comment}</div>}
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

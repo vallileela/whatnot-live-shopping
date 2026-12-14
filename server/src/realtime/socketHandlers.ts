@@ -2,6 +2,7 @@ import { Server, Socket } from 'socket.io';
 import { v4 as uuidv4 } from 'uuid';
 import {
   db,
+  getPlatformSettings,
   mapBidRow,
   mapChatRow,
   mapListingRow,
@@ -11,8 +12,6 @@ import {
 import { ChatMessage, InternalAuctionState, Order } from '../types.js';
 import {
   AuctionEngine,
-  FLAT_SHIPPING_CENTS,
-  PLATFORM_FEE_RATE,
   toPublicAuction,
 } from './auctionEngine.js';
 import { GiveawayEngine } from './giveawayEngine.js';
@@ -40,10 +39,13 @@ export function createOrderRecord(params: {
   paymentIntentId?: string | null;
   shippingAddress?: string;
   selectedVariant?: string;
+  chargeBuyerWallet?: boolean;
 }): Order {
-  const shippingCents = params.shippingCents ?? FLAT_SHIPPING_CENTS;
-  const platformFeeCents = Math.round(params.amountCents * PLATFORM_FEE_RATE);
+  const settings = getPlatformSettings();
+  const shippingCents = params.shippingCents ?? settings.flatShippingCents;
+  const platformFeeCents = Math.round(params.amountCents * settings.platformFeeRate);
   const sellerPayoutCents = Math.max(0, params.amountCents - platformFeeCents);
+  const chargeWallet = params.chargeBuyerWallet !== false;
   const now = Date.now();
 
   const order: Order = {
@@ -106,10 +108,12 @@ export function createOrderRecord(params: {
     );
 
     const totalCharge = order.amountCents + order.shippingCents;
-    db.prepare('UPDATE users SET balance_cents = balance_cents - ? WHERE id = ?').run(
-      totalCharge,
-      order.buyerId,
-    );
+    if (chargeWallet) {
+      db.prepare('UPDATE users SET balance_cents = balance_cents - ? WHERE id = ?').run(
+        totalCharge,
+        order.buyerId,
+      );
+    }
     db.prepare('UPDATE users SET balance_cents = balance_cents + ? WHERE id = ?').run(
       order.sellerPayoutCents,
       order.sellerId,
@@ -581,7 +585,7 @@ export function initRealtime(io: Server): RoomContext {
           if (listing.quantity <= 0 || listing.status === 'sold') {
             throw new Error('Sold out!');
           }
-          const totalCost = listing.priceCents + FLAT_SHIPPING_CENTS;
+          const totalCost = listing.priceCents + getPlatformSettings().flatShippingCents;
           if (user.balanceCents < totalCost) {
             throw new Error('Insufficient wallet balance.');
           }

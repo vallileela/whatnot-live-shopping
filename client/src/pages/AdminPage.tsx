@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Shield, Trash2 } from 'lucide-react';
+import { BadgeCheck, Shield, Trash2 } from 'lucide-react';
 import { api, formatMoney } from '../lib/api';
-import { AdminStats, BidRecord, ModerationReport, Order, Product, PublicAuctionState, Show, SuspiciousEvent, User, UserRole } from '../types';
+import { AdminStats, BidRecord, IntegrationsStatus, ModerationReport, Order, PaymentIntent, PlatformSettings, Product, PublicAuctionState, ShipmentRecord, Show, SuspiciousEvent, User, UserRole } from '../types';
 
 export const AdminPage: React.FC<{
   currentUser: User | null;
   onRequireAuth: () => void;
 }> = ({ currentUser, onRequireAuth }) => {
-  const [tab, setTab] = useState<'stats' | 'users' | 'products' | 'shows' | 'auctions' | 'orders' | 'reports' | 'suspicious'>('stats');
+  const [tab, setTab] = useState<'stats' | 'users' | 'products' | 'shows' | 'auctions' | 'orders' | 'payments' | 'shipping' | 'reports' | 'suspicious' | 'settings'>('stats');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [shows, setShows] = useState<Show[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [payments, setPayments] = useState<PaymentIntent[]>([]);
+  const [shipments, setShipments] = useState<ShipmentRecord[]>([]);
+  const [settings, setSettings] = useState<PlatformSettings | null>(null);
+  const [integrations, setIntegrations] = useState<IntegrationsStatus | null>(null);
   const [reports, setReports] = useState<ModerationReport[]>([]);
   const [suspicious, setSuspicious] = useState<SuspiciousEvent[]>([]);
   const [auctions, setAuctions] = useState<{ active: PublicAuctionState[]; recentBids: BidRecord[] }>({
@@ -25,7 +29,7 @@ export const AdminPage: React.FC<{
     if (!currentUser || currentUser.role !== 'admin') return;
     setError(null);
     try {
-      const [s, u, p, sh, o, a, r, susp] = await Promise.all([
+      const [s, u, p, sh, o, a, r, susp, pays, ships, cfg] = await Promise.all([
         api.adminGetStats(),
         api.adminGetUsers(),
         api.adminGetProducts(),
@@ -34,6 +38,9 @@ export const AdminPage: React.FC<{
         api.adminGetAuctions(),
         api.adminGetReports(),
         api.adminGetSuspicious(),
+        api.adminGetPayments(),
+        api.adminGetShipments(),
+        api.getIntegrations(),
       ]);
       setStats(s);
       setUsers(u);
@@ -43,6 +50,10 @@ export const AdminPage: React.FC<{
       setAuctions(a);
       setReports(r);
       setSuspicious(susp);
+      setPayments(pays);
+      setShipments(ships);
+      setSettings(cfg.settings);
+      setIntegrations(cfg.integrations);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Admin load failed');
     }
@@ -86,7 +97,7 @@ export const AdminPage: React.FC<{
       {error && <div className="tag-pill live">{error}</div>}
 
       <div className="cat-scroll" style={{ padding: 0 }}>
-        {(['stats', 'users', 'products', 'shows', 'auctions', 'orders', 'reports', 'suspicious'] as const).map((t) => (
+        {(['stats', 'users', 'products', 'shows', 'auctions', 'orders', 'payments', 'shipping', 'reports', 'suspicious', 'settings'] as const).map((t) => (
           <button key={t} type="button" className={`cat-chip ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
             {t.toUpperCase()}
             {t === 'reports' && stats?.openReportsCount ? ` (${stats.openReportsCount})` : ''}
@@ -137,12 +148,27 @@ export const AdminPage: React.FC<{
           {users.map((u) => (
             <div key={u.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 8, borderTop: '1px solid var(--border-light)' }}>
               <div>
-                <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>
-                  @{u.username} {u.isBanned && <span className="tag-pill live">BANNED</span>}
+                <div style={{ fontWeight: 800, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: 4 }}>
+                  @{u.username}
+                  {u.isVerified && <BadgeCheck size={14} color="#3b82f6" />}
+                  {u.isBanned && <span className="tag-pill live">BANNED</span>}
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--muted-light)' }}>{u.email}</div>
               </div>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' }}>
+                {u.role === 'seller' && (
+                  <button
+                    type="button"
+                    className={`wn-btn ${u.isVerified ? 'wn-btn-brand' : ''}`}
+                    style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+                    onClick={async () => {
+                      await api.adminUpdateUser(u.id, { isVerified: !u.isVerified });
+                      await loadAll();
+                    }}
+                  >
+                    {u.isVerified ? 'Verified' : 'Verify Seller'}
+                  </button>
+                )}
                 <select
                   value={u.role}
                   onChange={async (e) => {
@@ -315,7 +341,7 @@ export const AdminPage: React.FC<{
 
       {tab === 'suspicious' && (
         <div className="wn-card-light">
-          <div style={{ fontWeight: 800 }}>Security & Suspicious Activity ({suspicious.length})</div>
+          <div style={{ fontWeight: 800 }}>Security &amp; Suspicious Activity ({suspicious.length})</div>
           {suspicious.length === 0 ? (
             <div style={{ fontSize: '0.82rem', color: 'var(--muted-light)' }}>No security alerts recorded.</div>
           ) : (
@@ -329,6 +355,114 @@ export const AdminPage: React.FC<{
               </div>
             ))
           )}
+        </div>
+      )}
+
+      {tab === 'payments' && (
+        <div className="wn-card-light">
+          <div style={{ fontWeight: 800 }}>Payments Overview ({payments.length})</div>
+          {payments.length === 0 ? (
+            <div style={{ fontSize: '0.82rem', color: 'var(--muted-light)' }}>No checkout payment intents recorded yet.</div>
+          ) : (
+            payments.map((pi) => (
+              <div key={pi.id} style={{ paddingTop: 8, borderTop: '1px solid var(--border-light)', display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+                <div>
+                  <strong>{pi.methodLabel}</strong> ({pi.provider || 'wallet_test'})
+                  <div style={{ fontSize: '0.72rem', color: 'var(--muted-light)' }}>Intent {pi.id}</div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <strong>{formatMoney(pi.amountCents + pi.shippingCents)}</strong>
+                  <div><span className={`tag-pill ${pi.status === 'confirmed' ? 'sold' : pi.status === 'failed' ? 'live' : ''}`}>{pi.status.toUpperCase()}</span></div>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'shipping' && (
+        <div className="wn-card-light">
+          <div style={{ fontWeight: 800 }}>Shipping &amp; Logistics Overview ({shipments.length})</div>
+          {shipments.length === 0 ? (
+            <div style={{ fontSize: '0.82rem', color: 'var(--muted-light)' }}>No carrier shipments dispatched yet.</div>
+          ) : (
+            shipments.map((sh) => (
+              <div key={sh.id} style={{ paddingTop: 8, borderTop: '1px solid var(--border-light)', fontSize: '0.8rem', display: 'flex', justifyContent: 'space-between' }}>
+                <div>
+                  <strong>{sh.carrierName || sh.provider.toUpperCase()}</strong>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--muted-light)' }}>
+                    Order {sh.orderId} · Tracking: <code>{sh.trackingNumber}</code>
+                  </div>
+                </div>
+                <span className="tag-pill sold">{sh.status.toUpperCase()}</span>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'settings' && settings && (
+        <div className="wn-card-light" style={{ gap: 12 }}>
+          <div style={{ fontWeight: 800 }}>Platform Settings &amp; Integrations</div>
+          {integrations && (
+            <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+              <span className={`tag-pill ${integrations.livekitConfigured ? 'sold' : 'live'}`}>
+                LiveKit: {integrations.livekitConfigured ? 'CONFIGURED' : 'MISSING KEYS'}
+              </span>
+              <span className={`tag-pill ${integrations.razorpayConfigured ? 'sold' : ''}`}>
+                Razorpay: {integrations.razorpayConfigured ? 'LIVE KEYS' : 'TEST WALLET MODE'}
+              </span>
+              <span className={`tag-pill ${integrations.shiprocketConfigured ? 'sold' : ''}`}>
+                Shiprocket: {integrations.shiprocketConfigured ? 'CONNECTED' : 'MANUAL CARRIER'}
+              </span>
+              <span className={`tag-pill ${integrations.cloudinaryConfigured ? 'sold' : ''}`}>
+                Media Storage: {integrations.cloudinaryConfigured ? 'CLOUDINARY' : 'LOCAL DISK'}
+              </span>
+            </div>
+          )}
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              await api.adminUpdateSettings(settings);
+              await loadAll();
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+          >
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div className="wn-field">
+                <label>Platform Fee Rate (0.00 - 0.35)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="0.35"
+                  value={settings.platformFeeRate}
+                  onChange={(e) => setSettings({ ...settings, platformFeeRate: Number(e.target.value) })}
+                />
+              </div>
+              <div className="wn-field">
+                <label>Flat Shipping Rate (cents)</label>
+                <input
+                  type="number"
+                  min="0"
+                  max="50000"
+                  value={settings.flatShippingCents}
+                  onChange={(e) => setSettings({ ...settings, flatShippingCents: Number(e.target.value) })}
+                />
+              </div>
+            </div>
+            <div className="wn-field">
+              <label>Platform Banner Notice</label>
+              <input
+                value={settings.announcement}
+                onChange={(e) => setSettings({ ...settings, announcement: e.target.value })}
+                placeholder="Optional sitewide announcement..."
+              />
+            </div>
+            <button type="submit" className="wn-btn wn-btn-brand" style={{ alignSelf: 'flex-start' }}>
+              Save Platform Settings
+            </button>
+          </form>
         </div>
       )}
     </div>

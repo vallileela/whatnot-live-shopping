@@ -12,9 +12,12 @@ import {
   NotificationItem,
   Order,
   PaymentIntent,
+  PlatformSettings,
   Product,
   ProductQuestion,
   ProductSpec,
+  SellerReview,
+  ShipmentRecord,
   ShippingAddress,
   Show,
   SuspiciousEvent,
@@ -268,6 +271,35 @@ db.exec(`
     details TEXT NOT NULL,
     created_at INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS seller_reviews (
+    id TEXT PRIMARY KEY,
+    seller_id TEXT NOT NULL,
+    buyer_id TEXT NOT NULL,
+    buyer_name TEXT NOT NULL,
+    order_id TEXT,
+    rating INTEGER NOT NULL,
+    comment TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS shipments (
+    id TEXT PRIMARY KEY,
+    order_id TEXT NOT NULL,
+    provider TEXT NOT NULL DEFAULT 'manual',
+    carrier_name TEXT NOT NULL DEFAULT '',
+    shipment_id TEXT,
+    tracking_number TEXT NOT NULL DEFAULT '',
+    label_url TEXT,
+    status TEXT NOT NULL DEFAULT 'created',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS platform_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
 `);
 
 // Safe incremental migrations for existing databases
@@ -277,10 +309,14 @@ ensureColumn('users', 'bio', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'store_name', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'store_location', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('users', 'shipping_policy', "TEXT NOT NULL DEFAULT 'Ships within 1-2 business days via tracked courier.'");
+ensureColumn('users', 'is_verified', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'reset_code', 'TEXT');
 ensureColumn('users', 'reset_expires_at', 'INTEGER');
 ensureColumn('users', 'is_banned', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('payment_intents', 'provider', "TEXT NOT NULL DEFAULT 'wallet_test'");
+ensureColumn('payment_intents', 'provider_order_id', 'TEXT');
+ensureColumn('payment_intents', 'provider_payment_id', 'TEXT');
 ensureColumn('shows', 'video_url', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('products', 'media_urls', "TEXT NOT NULL DEFAULT '[]'");
 ensureColumn('products', 'colors', "TEXT NOT NULL DEFAULT '[]'");
@@ -310,7 +346,7 @@ export function seedIfEmpty(): void {
     `);
 
     const seedUsers: Array<
-      Omit<User, 'isBanned' | 'createdAt' | 'storeName' | 'storeLocation' | 'shippingPolicy'> & {
+      Omit<User, 'isBanned' | 'createdAt' | 'storeName' | 'storeLocation' | 'shippingPolicy' | 'isVerified'> & {
         passwordHash: string;
       }
     > = [
@@ -578,6 +614,26 @@ export function seedIfEmpty(): void {
     `INSERT OR IGNORE INTO addresses (id, user_id, label, full_name, phone, line1, city, state, postal_code, country, is_default, created_at)
      VALUES ('addr-seed-buyer1', 'user-buyer-1', 'Home', 'Alex Chen', '+1 555-0142', '742 Evergreen Terrace', 'Austin', 'TX', '78701', 'US', 1, ?)`,
   ).run(now);
+
+  db.prepare(
+    "UPDATE users SET is_verified = 1 WHERE id IN ('user-seller-1', 'user-seller-2')",
+  ).run();
+  db.prepare(
+    "INSERT OR IGNORE INTO platform_settings (key, value) VALUES ('platform_fee_rate', '0.08'), ('flat_shipping_cents', '499'), ('announcement', ''), ('maintenance_mode', '0')",
+  ).run();
+}
+
+export function getPlatformSettings(): PlatformSettings {
+  const rows = db.prepare('SELECT key, value FROM platform_settings').all() as Array<{ key: string; value: string }>;
+  const map = new Map(rows.map((r) => [r.key, r.value]));
+  const fee = Number(map.get('platform_fee_rate') ?? 0.08);
+  const ship = Number(map.get('flat_shipping_cents') ?? 499);
+  return {
+    platformFeeRate: Number.isFinite(fee) && fee >= 0 && fee <= 0.35 ? fee : 0.08,
+    flatShippingCents: Number.isInteger(ship) && ship >= 0 ? ship : 499,
+    announcement: map.get('announcement') ?? '',
+    maintenanceMode: map.get('maintenance_mode') === '1',
+  };
 }
 
 export function recordSuspiciousEvent(params: {
@@ -614,6 +670,7 @@ export function mapUserRow(row: Record<string, unknown>): User {
     shippingPolicy: String(
       row.shipping_policy || 'Ships within 1-2 business days via tracked courier.',
     ),
+    isVerified: Boolean(row.is_verified),
     balanceCents: Number(row.balance_cents),
     role: row.role as User['role'],
     isBanned: Boolean(row.is_banned),
@@ -773,7 +830,38 @@ export function mapPaymentIntentRow(row: Record<string, unknown>): PaymentIntent
     shippingCents: Number(row.shipping_cents),
     status: row.status as PaymentIntent['status'],
     methodLabel: String(row.method_label),
+    provider: row.provider === 'razorpay' ? 'razorpay' : 'wallet_test',
+    providerOrderId: row.provider_order_id ? String(row.provider_order_id) : null,
+    providerPaymentId: row.provider_payment_id ? String(row.provider_payment_id) : null,
     createdAt: Number(row.created_at),
+  };
+}
+
+export function mapReviewRow(row: Record<string, unknown>): SellerReview {
+  return {
+    id: String(row.id),
+    sellerId: String(row.seller_id),
+    buyerId: String(row.buyer_id),
+    buyerName: String(row.buyer_name),
+    orderId: row.order_id ? String(row.order_id) : null,
+    rating: Number(row.rating),
+    comment: String(row.comment || ''),
+    createdAt: Number(row.created_at),
+  };
+}
+
+export function mapShipmentRow(row: Record<string, unknown>): ShipmentRecord {
+  return {
+    id: String(row.id),
+    orderId: String(row.order_id),
+    provider: row.provider === 'shiprocket' ? 'shiprocket' : 'manual',
+    carrierName: String(row.carrier_name || ''),
+    shipmentId: row.shipment_id ? String(row.shipment_id) : null,
+    trackingNumber: String(row.tracking_number || ''),
+    labelUrl: row.label_url ? String(row.label_url) : null,
+    status: String(row.status || 'created'),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at || row.created_at),
   };
 }
 

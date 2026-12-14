@@ -209,18 +209,31 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
     const prodAfterConfirm = await apiCall<{ stock: number }>(`/api/products/${productId}`);
     assert.equal(prodAfterConfirm.data.stock, 1);
 
-    // Seller updates shipping status -> shipped
-    const shipRes = await apiCall<{ status: string; trackingNumber: string }>(
+    // Seller updates shipping status -> packed (no fake tracking generated!)
+    const packRes = await apiCall<{ status: string; trackingNumber: string | null }>(
       `/api/orders/${confirmOk.data.orders[0].id}/status`,
       {
         method: 'PATCH',
         token: sellerToken,
-        body: JSON.stringify({ status: 'shipped' }),
+        body: JSON.stringify({ status: 'packed' }),
       },
     );
-    assert.equal(shipRes.status, 200);
-    assert.equal(shipRes.data.status, 'shipped');
-    assert.ok(shipRes.data.trackingNumber);
+    assert.equal(packRes.status, 200);
+    assert.equal(packRes.data.status, 'packed');
+    assert.equal(packRes.data.trackingNumber, null);
+
+    // Seller creates a shipment with actual courier + tracking
+    const shipCreate = await apiCall<{ carrierName: string; trackingNumber: string }>(
+      `/api/orders/${confirmOk.data.orders[0].id}/shipments`,
+      {
+        method: 'POST',
+        token: sellerToken,
+        body: JSON.stringify({ provider: 'manual', carrierName: 'BlueDart', trackingNumber: `BD998877${suffix}` }),
+      },
+    );
+    assert.equal(shipCreate.status, 201);
+    assert.equal(shipCreate.data.carrierName, 'BlueDart');
+    assert.equal(shipCreate.data.trackingNumber, `BD998877${suffix}`);
 
     // 6. Seller creates a live show + auction listing & Socket.IO real-time bidding
     const showRes = await apiCall<{ id: string }>('/api/shows', {
@@ -443,7 +456,30 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
     });
     assert.equal(cancelRes.status, 200);
     assert.equal(cancelRes.data.status, 'cancelled');
+
+    // 9. Buyer rates & reviews seller + Integrations status check
+    const revRes = await apiCall<{ rating: number }>(`/api/sellers/${sellerReg.data.user.id}/reviews`, {
+      method: 'POST',
+      token: buyerToken,
+      body: JSON.stringify({ rating: 5, comment: 'Fast dispatch and well packed!', orderId: confirmOk.data.orders[0].id }),
+    });
+    assert.equal(revRes.status, 201);
+    assert.equal(revRes.data.rating, 5);
+
+    const sellerProfile = await apiCall<{ avgRating: number; reviewCount: number }>(
+      `/api/sellers/${sellerReg.data.user.id}`,
+    );
+    assert.equal(sellerProfile.data.avgRating, 5);
+    assert.equal(sellerProfile.data.reviewCount, 1);
+
+    const cfgRes = await apiCall<{ integrations: { razorpayConfigured: boolean; shiprocketConfigured: boolean } }>(
+      '/api/config/integrations',
+    );
+    assert.equal(cfgRes.status, 200);
+    assert.equal(typeof cfgRes.data.integrations.razorpayConfigured, 'boolean');
   } finally {
+    db.prepare('DELETE FROM seller_reviews WHERE buyer_name LIKE ?').run('e2e%');
+    db.prepare('DELETE FROM shipments WHERE order_id IN (SELECT id FROM orders WHERE buyer_name LIKE ? OR seller_name LIKE ?)').run('e2e%', 'e2e%');
     db.prepare('DELETE FROM reports WHERE reporter_name LIKE ?').run('e2e%');
     db.prepare('DELETE FROM direct_messages WHERE sender_id IN (SELECT id FROM users WHERE username LIKE ?) OR receiver_id IN (SELECT id FROM users WHERE username LIKE ?)').run('e2e%', 'e2e%');
     db.prepare('DELETE FROM product_questions WHERE buyer_name LIKE ?').run('e2e%');

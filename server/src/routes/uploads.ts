@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import multer from 'multer';
 import { v4 as uuidv4 } from 'uuid';
 import { requireAuth, requireRole } from '../middleware/auth.js';
+import { isCloudinaryConfigured, uploadFileToCloudinary } from '../services/mediaStorage.js';
 
 const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const UPLOADS_DIR = path.resolve(SERVER_ROOT, 'data', 'uploads');
@@ -49,7 +50,7 @@ const upload = multer({
 export const uploadsRouter = Router();
 
 uploadsRouter.post('/uploads', requireAuth, requireRole('seller', 'admin'), (req, res) => {
-  upload.single('file')(req, res, (err) => {
+  upload.single('file')(req, res, async (err) => {
     if (err) {
       return res.status(400).json({ error: err instanceof Error ? err.message : 'Upload failed' });
     }
@@ -60,9 +61,29 @@ uploadsRouter.post('/uploads', requireAuth, requireRole('seller', 'admin'), (req
       ? 'video'
       : 'image';
 
+    if (isCloudinaryConfigured()) {
+      try {
+        const cloudUrl = await uploadFileToCloudinary(req.file.path, kind);
+        fs.rmSync(req.file.path, { force: true });
+        return res.status(201).json({
+          url: cloudUrl,
+          kind,
+          storage: 'cloudinary',
+          mimeType: req.file.mimetype,
+          sizeBytes: req.file.size,
+          filename: req.file.filename,
+        });
+      } catch (cloudErr) {
+        return res.status(502).json({
+          error: cloudErr instanceof Error ? cloudErr.message : 'Cloud media upload failed.',
+        });
+      }
+    }
+
     return res.status(201).json({
       url: `/uploads/${req.file.filename}`,
       kind,
+      storage: 'disk',
       mimeType: req.file.mimetype,
       sizeBytes: req.file.size,
       filename: req.file.filename,

@@ -1,13 +1,35 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { db, mapAddressRow, mapPaymentIntentRow, recordSuspiciousEvent } from '../db.js';
+import { db, getPlatformSettings, mapAddressRow, mapPaymentIntentRow, recordSuspiciousEvent } from '../db.js';
 import { AuthedRequest, requireAuth } from '../middleware/auth.js';
-import { FLAT_SHIPPING_CENTS } from '../realtime/auctionEngine.js';
 import { createOrderRecord } from '../realtime/socketHandlers.js';
 import { pushNotification } from '../services/notifications.js';
+import {
+  createRazorpayOrder,
+  getRazorpayPublicKeyId,
+  isRazorpayConfigured,
+  verifyRazorpaySignature,
+} from '../services/payments.js';
+import { isShiprocketConfigured } from '../services/shipping.js';
+import { isCloudinaryConfigured } from '../services/mediaStorage.js';
+import { videoProvider } from '../services/videoProvider.js';
 import { CartItem, Order } from '../types.js';
 
 export const cartRouter = Router();
+
+cartRouter.get('/config/integrations', (_req, res) => {
+  res.json({
+    integrations: {
+      livekitConfigured: videoProvider.isConfigured(),
+      razorpayConfigured: isRazorpayConfigured(),
+      razorpayKeyId: getRazorpayPublicKeyId(),
+      shiprocketConfigured: isShiprocketConfigured(),
+      cloudinaryConfigured: isCloudinaryConfigured(),
+      smtpConfigured: Boolean(process.env.SMTP_HOST?.trim()),
+    },
+    settings: getPlatformSettings(),
+  });
+});
 
 function getUserCart(userId: string): CartItem[] {
   const rows = db
@@ -174,7 +196,7 @@ cartRouter.post('/checkout/intent', requireAuth, (req: AuthedRequest, res) => {
   }
 
   const subtotalCents = items.reduce((acc, i) => acc + i.priceCents * i.quantity, 0);
-  const shippingCents = FLAT_SHIPPING_CENTS;
+  const shippingCents = getPlatformSettings().flatShippingCents;
   const totalCents = subtotalCents + shippingCents;
   const methodLabel = String(req.body?.methodLabel || 'Test Mode · SHOPON Wallet / Card •••• 4242');
 
@@ -184,8 +206,8 @@ cartRouter.post('/checkout/intent', requireAuth, (req: AuthedRequest, res) => {
 
   const intentId = `pi_${uuidv4().slice(0, 12)}`;
   db.prepare(`
-    INSERT INTO payment_intents (id, user_id, amount_cents, shipping_cents, status, method_label, created_at)
-    VALUES (?, ?, ?, ?, 'pending', ?, ?)
+    INSERT INTO payment_intents (id, user_id, amount_cents, shipping_cents, status, method_label, provider, created_at)
+    VALUES (?, ?, ?, ?, 'pending', ?, 'wallet_test', ?)
   `).run(intentId, user.id, subtotalCents, shippingCents, methodLabel, Date.now());
 
   const row = db.prepare('SELECT * FROM payment_intents WHERE id = ?').get(intentId) as Record<string, unknown>;
@@ -195,6 +217,113 @@ cartRouter.post('/checkout/intent', requireAuth, (req: AuthedRequest, res) => {
     totalCents,
     mode: 'test_mode',
   });
+});
+
+cartRouter.post('/payments/razorpay/order', requireAuth, async (req: AuthedRequest, res) => {
+  if (!isRazorpayConfigured()) {
+    return res.status(503).json({
+      error: 'Razorpay credentials (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET) are not configured on this server.',
+      code: 'RAZORPAY_NOT_CONFIGURED',
+    });
+  }
+  const user = req.user!;
+  const items = getUserCart(user.id);
+  if (items.length === 0) return res.status(400).json({ error: 'Your cart is empty.' });
+
+  const subtotalCents = items.reduce((acc, i) => acc + i.priceCents * i.quantity, 0);
+  const shippingCents = getPlatformSettings().flatShippingCents;
+  const totalCents = subtotalCents + shippingCents;
+  const intentId = `pi_${uuidv4().slice(0, 12)}`;
+
+  try {
+    const rzpOrder = await createRazorpayOrder({
+      amountPaise: totalCents,
+      receipt: intentId,
+      currency: 'INR',
+    });
+    db.prepare(`
+      INSERT INTO payment_intents (id, user_id, amount_cents, shipping_cents, status, method_label, provider, provider_order_id, created_at)
+      VALUES (?, ?, ?, ?, 'pending', 'Razorpay Checkout', 'razorpay', ?, ?)
+    `).run(intentId, user.id, subtotalCents, shippingCents, rzpOrder.id, Date.now());
+
+    return res.status(201).json({
+      paymentIntentId: intentId,
+      razorpayOrderId: rzpOrder.id,
+      keyId: rzpOrder.keyId,
+      amount: rzpOrder.amount,
+      currency: rzpOrder.currency,
+    });
+  } catch (err) {
+    return res.status(502).json({ error: err instanceof Error ? err.message : 'Razorpay order failed' });
+  }
+});
+
+cartRouter.post('/payments/razorpay/verify', requireAuth, (req: AuthedRequest, res) => {
+  if (!isRazorpayConfigured()) {
+    return res.status(503).json({ error: 'Razorpay not configured.', code: 'RAZORPAY_NOT_CONFIGURED' });
+  }
+  const user = req.user!;
+  const paymentIntentId = String(req.body?.paymentIntentId ?? '');
+  const razorpayOrderId = String(req.body?.razorpayOrderId ?? '');
+  const razorpayPaymentId = String(req.body?.razorpayPaymentId ?? '');
+  const razorpaySignature = String(req.body?.razorpaySignature ?? '');
+  const shippingAddress = String(req.body?.shippingAddress ?? '').trim().slice(0, 260);
+
+  const piRow = db
+    .prepare("SELECT * FROM payment_intents WHERE id = ? AND user_id = ? AND provider = 'razorpay'")
+    .get(paymentIntentId, user.id) as Record<string, unknown> | undefined;
+  if (!piRow) return res.status(404).json({ error: 'Razorpay payment intent not found.' });
+  const pi = mapPaymentIntentRow(piRow);
+  if (pi.status !== 'pending') return res.status(400).json({ error: `Payment intent already ${pi.status}.` });
+
+  if (
+    pi.providerOrderId !== razorpayOrderId ||
+    !verifyRazorpaySignature({ orderId: razorpayOrderId, paymentId: razorpayPaymentId, signature: razorpaySignature })
+  ) {
+    db.prepare("UPDATE payment_intents SET status = 'failed' WHERE id = ?").run(pi.id);
+    recordSuspiciousEvent({
+      userId: user.id,
+      username: user.username,
+      eventType: 'razorpay_signature_invalid',
+      severity: 'high',
+      details: `Invalid Razorpay signature on intent ${pi.id}.`,
+    });
+    return res.status(400).json({ error: 'Payment signature verification failed. Order was NOT created.' });
+  }
+
+  const items = getUserCart(user.id);
+  if (items.length === 0) return res.status(400).json({ error: 'Cart is empty.' });
+
+  const createdOrders: Order[] = [];
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items[idx];
+    const dec = db.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND stock >= ?').run(item.quantity, item.productId, item.quantity);
+    if (dec.changes === 0) return res.status(409).json({ error: `Insufficient stock for "${item.title}".` });
+    const selectedVariant = [item.selectedColor, item.selectedSize].filter(Boolean).join(' / ');
+    createdOrders.push(
+      createOrderRecord({
+        showId: 'catalog-checkout',
+        showTitle: 'SHOPON Marketplace (Razorpay)',
+        listingId: item.productId,
+        listingTitle: item.quantity > 1 ? `${item.title} (x${item.quantity})` : item.title,
+        buyerId: user.id,
+        buyerName: user.username,
+        sellerId: item.sellerId,
+        sellerName: item.sellerName,
+        saleType: 'bin',
+        amountCents: item.priceCents * item.quantity,
+        shippingCents: idx === 0 ? pi.shippingCents : 0,
+        paymentIntentId: pi.id,
+        shippingAddress,
+        selectedVariant,
+        chargeBuyerWallet: false,
+      }),
+    );
+  }
+
+  db.prepare("UPDATE payment_intents SET status = 'confirmed', provider_payment_id = ? WHERE id = ?").run(razorpayPaymentId, pi.id);
+  db.prepare('DELETE FROM cart_items WHERE user_id = ?').run(user.id);
+  res.json({ confirmed: true, paymentIntentId: pi.id, orders: createdOrders });
 });
 
 /**

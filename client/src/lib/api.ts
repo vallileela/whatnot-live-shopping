@@ -86,11 +86,29 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
     },
     ...options,
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new ApiError((data as { error?: string }).error || `Request failed (${res.status})`, res.status);
+  const rawText = await res.text();
+  let data: unknown = null;
+  if (rawText) {
+    try {
+      data = JSON.parse(rawText);
+    } catch {
+      data = null;
+    }
   }
-  return data as T;
+  if (!res.ok) {
+    const errMsg =
+      data && typeof data === 'object' && 'error' in data && typeof (data as { error?: unknown }).error === 'string'
+        ? (data as { error: string }).error
+        : `Backend unavailable or request failed (${res.status}). Start the server or verify Backend Server Connection.`;
+    throw new ApiError(errMsg, res.status);
+  }
+  if (rawText && data === null) {
+    throw new ApiError(
+      'Received non-JSON response from server. Make sure the SHOPON backend API is running on port 4000 or configured below.',
+      502,
+    );
+  }
+  return (data ?? {}) as T;
 }
 
 export const formatMoney = (cents: number): string => `$${(cents / 100).toFixed(2)}`;

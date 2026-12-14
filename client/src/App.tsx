@@ -427,6 +427,9 @@ export const App: React.FC = () => {
 
   const handleLogin = async (identifier: string, password: string): Promise<User> => {
     const res = await api.login(identifier, password);
+    if (!res?.user?.id || !res?.token) {
+      throw new Error('Backend server returned an invalid login response. Check Backend Server Connection.');
+    }
     setStoredToken(res.token);
     localStorage.removeItem('shopon_demo_user_id');
     setSessionError(null);
@@ -442,6 +445,9 @@ export const App: React.FC = () => {
     role: UserRole;
   }): Promise<User> => {
     const res = await api.register(payload);
+    if (!res?.user?.id || !res?.token) {
+      throw new Error('Backend server returned an invalid registration response.');
+    }
     setStoredToken(res.token);
     localStorage.removeItem('shopon_demo_user_id');
     setSessionError(null);

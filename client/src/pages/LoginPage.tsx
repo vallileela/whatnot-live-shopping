@@ -58,7 +58,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   useBackOverlay(Boolean(legalSheet), () => setLegalSheet(null));
 
-  const resolveRedirectTarget = (user: User): string => {
+  const resolveRedirectTarget = (user?: User | null): string => {
+    if (!user?.role) return '/';
     if (!fromPath || fromPath === '/login') {
       return user.role === 'seller' ? '/studio' : '/';
     }

@@ -496,6 +496,15 @@ export function seedIfEmpty(): void {
     insertChat.run('msg-seed-2', 'show-pokemon-breaks', 'user-buyer-2', 'grail_hunter_maya', 'buyer', 'Hyped for the 151 box too!!', now - 60_000);
   } else {
     db.prepare("UPDATE users SET email = COALESCE(email, username || '@shopon.live'), password_hash = COALESCE(password_hash, ?)").run(defaultHash);
+    const legacySeedEmails: Array<[string, string, string]> = [
+      ['user-seller-1', 'cardvault_live@shopon.live', 'seller1@shopon.live'],
+      ['user-seller-2', 'kicks_plug_nyc@shopon.live', 'seller2@shopon.live'],
+      ['user-buyer-1', 'collector_alex@shopon.live', 'buyer1@shopon.live'],
+      ['user-buyer-2', 'grail_hunter_maya@shopon.live', 'buyer2@shopon.live'],
+    ];
+    for (const [uid, oldEmail, newEmail] of legacySeedEmails) {
+      db.prepare('UPDATE users SET email = ? WHERE id = ? AND email = ?').run(newEmail, uid, oldEmail);
+    }
     const adminExists = db.prepare("SELECT id FROM users WHERE role = 'admin'").get();
     if (!adminExists) {
       db.prepare(`

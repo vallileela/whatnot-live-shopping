@@ -85,10 +85,7 @@ export function createShowsRouter(ctx: RoomContext): Router {
       String(category || 'Collectibles'),
       String(description || ''),
       status,
-      String(
-        thumbnailUrl ||
-          'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=900&q=80',
-      ),
+      String(thumbnailUrl || '/thumbs/show-pokemon-breaks.jpg'),
       String(videoUrl || '/media/show-pokemon-breaks.mp4'),
       now,
       goLiveNow ? now : null,
@@ -191,10 +188,7 @@ export function createShowsRouter(ctx: RoomContext): Router {
       productId ? String(productId) : null,
       String(title).trim(),
       String(description || ''),
-      String(
-        imageUrl ||
-          'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=600&q=80',
-      ),
+      String(imageUrl || '/thumbs/prod-1.jpg'),
       resolvedSaleType,
       Math.max(100, Number(startingBidCents) || 100),
       Math.max(100, Number(bidIncrementCents) || 100),

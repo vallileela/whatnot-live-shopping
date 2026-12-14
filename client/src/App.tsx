@@ -337,12 +337,14 @@ export const App: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [cartCount, setCartCount] = useState(0);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(() => !sessionStorage.getItem('shopon_splash_shown'));
 
   useEffect(() => {
-    const t = setTimeout(() => setShowSplash(false), 1550);
+    if (!showSplash) return;
+    sessionStorage.setItem('shopon_splash_shown', '1');
+    const t = setTimeout(() => setShowSplash(false), 1250);
     return () => clearTimeout(t);
-  }, []);
+  }, [showSplash]);
 
   const refreshCounts = useCallback(async () => {
     if (!getStoredToken()) {

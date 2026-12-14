@@ -476,9 +476,28 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                     fontWeight: 700,
                     borderRadius: 10,
                     padding: '8px 10px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
                   }}
                 >
-                  {error}
+                  <div>{error}</div>
+                  {getApiBaseUrl() && (
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap', fontSize: '0.72rem' }}>
+                      <span>Server: <code>{getApiBaseUrl()}</code></span>
+                      <button
+                        type="button"
+                        className="wn-btn"
+                        style={{ padding: '4px 8px', fontSize: '0.7rem' }}
+                        onClick={() => {
+                          setCustomApiBaseUrl('');
+                          window.location.reload();
+                        }}
+                      >
+                        Reset to Default Server
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -574,6 +593,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   }}
                 >
                   Apply
+                </button>
+                <button
+                  type="button"
+                  className="wn-btn"
+                  onClick={() => {
+                    setCustomApiBaseUrl('');
+                    window.location.reload();
+                  }}
+                >
+                  Reset
                 </button>
               </div>
             )}

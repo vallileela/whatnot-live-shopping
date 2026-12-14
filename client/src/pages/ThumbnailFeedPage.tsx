@@ -1,50 +1,60 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Play } from 'lucide-react';
+import { Play, User as UserIcon } from 'lucide-react';
 import { api, formatMoney, resolveMediaUrl } from '../lib/api';
 import { getSocket } from '../lib/socket';
 import { FeedItem, PublicAuctionState, User } from '../types';
 
-const CATEGORY_CARDS = [
+const CATEGORY_CARDS: Array<{ name: string; image: string; isForYou?: boolean; tint?: string }> = [
   {
     name: 'For You',
-    image: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/prod-1.jpg',
+    isForYou: true,
   },
   {
     name: 'Trading Cards',
-    image: 'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/show-pokemon-breaks.jpg',
+    tint: 'linear-gradient(180deg, #faf7f2 0%, #f1e2c5 100%)',
   },
   {
     name: 'Sneakers',
-    image: 'https://images.unsplash.com/photo-1552346154-21d32810aba3?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/prod-4.jpg',
+    tint: 'linear-gradient(180deg, #f8fafc 0%, #fee2e2 100%)',
   },
   {
     name: 'Electronics',
-    image: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/prod-7.jpg',
+    tint: 'linear-gradient(180deg, #f5f8ff 0%, #dbeafe 100%)',
   },
   {
     name: 'Watches',
-    image: 'https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/prod-8.jpg',
+    tint: 'linear-gradient(180deg, #fafafa 0%, #e5e7eb 100%)',
   },
   {
     name: 'Fashion',
-    image: 'https://images.unsplash.com/photo-1556905055-8f358a7a47b2?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/prod-10.jpg',
+    tint: 'linear-gradient(180deg, #fdf4ff 0%, #fce7f3 100%)',
   },
   {
     name: 'Gaming',
-    image: 'https://images.unsplash.com/photo-1595225476474-87563907a212?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/prod-9.jpg',
+    tint: 'linear-gradient(180deg, #f5f3ff 0%, #ede9fe 100%)',
   },
   {
     name: 'Vintage',
-    image: 'https://images.unsplash.com/photo-1523381210434-271e8be1f52b?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/prod-6.jpg',
+    tint: 'linear-gradient(180deg, #fefce8 0%, #fef08a 100%)',
   },
   {
     name: 'Collectibles',
-    image: 'https://images.unsplash.com/photo-1566576912321-d58ddd7a6088?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/prod-13.jpg',
+    tint: 'linear-gradient(180deg, #f0fdf4 0%, #dcfce7 100%)',
   },
   {
     name: 'Videos',
-    image: 'https://images.unsplash.com/photo-1526170375885-4d8ecf77b99f?auto=format&fit=crop&w=200&q=75',
+    image: '/thumbs/prod-11.jpg',
+    tint: 'linear-gradient(180deg, #fff1f2 0%, #ffe4e6 100%)',
   },
 ];
 
@@ -173,17 +183,37 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
     <div>
       {/* Horizontal Story Category Cards (Whatnot Screenshot Layout) */}
       <div className="cat-cards-scroll">
-        {CATEGORY_CARDS.map((cat) => (
-          <button
-            key={cat.name}
-            type="button"
-            className={`cat-story-card ${category === cat.name ? 'active' : ''}`}
-            onClick={() => setCategory(cat.name)}
-          >
-            <span className="cat-story-label">{cat.name}</span>
-            <img src={cat.image} alt={cat.name} className="cat-story-img" loading="lazy" />
-          </button>
-        ))}
+        {CATEGORY_CARDS.map((cat) => {
+          const isActive = category === cat.name;
+          return (
+            <button
+              key={cat.name}
+              type="button"
+              className={`cat-story-card ${isActive ? 'active' : ''}`}
+              style={isActive ? undefined : { background: cat.tint }}
+              onClick={() => setCategory(cat.name)}
+            >
+              <span className="cat-story-label">{cat.name}</span>
+              {cat.isForYou ? (
+                <div
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 999,
+                    background: isActive ? '#fef3c7' : '#ffffff',
+                    display: 'grid',
+                    placeItems: 'center',
+                    boxShadow: '0 1px 4px rgba(15, 23, 42, 0.12)',
+                  }}
+                >
+                  <UserIcon size={28} color="#111216" fill="#111216" strokeWidth={1.6} />
+                </div>
+              ) : (
+                <img src={cat.image} alt={cat.name} className="cat-story-img" loading="lazy" />
+              )}
+            </button>
+          );
+        })}
       </div>
 
       <div className="mobile-feed-body" style={{ paddingTop: 6 }}>
@@ -236,36 +266,32 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
 
                     <div className="wn-card-top">
                       {item.isLive ? (
-                        <span className="pill-live" style={{ background: '#e11d48' }}>
+                        <span className="pill-live" style={{ background: '#dc2626', borderRadius: 7 }}>
                           Live · {item.viewerCount}
                         </span>
                       ) : item.kind === 'show' ? (
-                        <span className="pill-upcoming">Upcoming</span>
+                        <span className="pill-upcoming" style={{ borderRadius: 7 }}>Upcoming</span>
                       ) : (
-                        <span className="pill-upcoming">{formatMoney(item.priceCents)}</span>
+                        <span className="pill-upcoming" style={{ borderRadius: 7 }}>{formatMoney(item.priceCents)}</span>
+                      )}
+
+                      {item.kind === 'product' && item.videoUrl && (
+                        <span
+                          style={{
+                            width: 24,
+                            height: 24,
+                            borderRadius: 999,
+                            background: 'rgba(17, 18, 22, 0.72)',
+                            border: '1px solid rgba(255, 255, 255, 0.65)',
+                            display: 'grid',
+                            placeItems: 'center',
+                            pointerEvents: 'none',
+                          }}
+                        >
+                          <Play size={11} color="#ffffff" fill="#ffffff" />
+                        </span>
                       )}
                     </div>
-
-                    {item.videoUrl && (
-                      <span
-                        style={{
-                          position: 'absolute',
-                          top: '50%',
-                          left: '50%',
-                          transform: 'translate(-50%, -50%)',
-                          width: 40,
-                          height: 40,
-                          borderRadius: 999,
-                          background: 'rgba(0, 0, 0, 0.5)',
-                          border: '1.5px solid rgba(255, 255, 255, 0.78)',
-                          display: 'grid',
-                          placeItems: 'center',
-                          pointerEvents: 'none',
-                        }}
-                      >
-                        <Play size={18} color="#ffffff" fill="#ffffff" />
-                      </span>
-                    )}
 
                     {item.activeAuction && item.activeAuction.status === 'live' && (
                       <div className="wn-card-bid-overlay">

@@ -59,8 +59,7 @@ productsRouter.post('/products', requireAuth, requireRole('seller', 'admin'), (r
   const title = String(req.body?.title ?? '').trim();
   const description = String(req.body?.description ?? '').trim();
   const category = String(req.body?.category ?? 'Collectibles').trim() || 'Collectibles';
-  const imageUrl = String(req.body?.imageUrl ?? '').trim() ||
-    'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=800&q=80';
+  const imageUrl = String(req.body?.imageUrl ?? '').trim() || '/thumbs/prod-1.jpg';
   const videoUrl = String(req.body?.videoUrl ?? '').trim();
   const rawMedia = Array.isArray(req.body?.mediaUrls) ? req.body.mediaUrls.map(String).filter(Boolean) : [];
   const colors = Array.isArray(req.body?.colors)

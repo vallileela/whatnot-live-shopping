@@ -45,10 +45,10 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
 
       <button
         type="button"
-        className={`tab-item ${path === '/orders' ? 'active' : ''}`}
+        className={`tab-item ${path === '/orders' || path === '/notifications' ? 'active' : ''}`}
         onClick={() => navigate('/orders')}
       >
-        <MessageSquare size={20} strokeWidth={path === '/orders' ? 2.6 : 2} />
+        <MessageSquare size={20} strokeWidth={path === '/orders' || path === '/notifications' ? 2.6 : 2} />
         <span>Activity</span>
       </button>
 

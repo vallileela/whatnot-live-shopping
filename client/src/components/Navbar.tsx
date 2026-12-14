@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bell, LogIn, LogOut, Package, Search, Shield, ShoppingBag, ShoppingCart, Store, User as UserIcon } from 'lucide-react';
+import { Bell, LogIn, LogOut, MessageSquare, Package, Search, Shield, ShoppingBag, ShoppingCart, Store, User as UserIcon } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { User } from '../types';
 import { useBackOverlay } from '../lib/backNav';
@@ -32,56 +32,40 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="wn-header" style={{ paddingBottom: 10 }}>
-      <div className="wn-header-top" style={{ gap: 8 }}>
-        <div className="wn-search-bar" style={{ flex: 1, padding: '9px 13px', border: '1px solid #d1d5db', background: '#ffffff' }}>
-          <Search size={16} color="#4b5563" />
+      <div className="wn-header-top" style={{ gap: 6 }}>
+        <div
+          className="wn-search-bar"
+          style={{ flex: 1, minWidth: 0, padding: '8px 11px', border: '1px solid #d1d5db', background: '#f8f8fa' }}
+        >
+          <Search size={15} color="#4b5563" style={{ flexShrink: 0 }} />
           <input
             type="text"
             placeholder="Search SHOPON"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             aria-label="Search SHOPON"
+            style={{ minWidth: 0, width: '100%', fontSize: '0.88rem' }}
           />
         </div>
 
         <button
           type="button"
           className="wn-btn"
-          onClick={onOpenCart}
-          style={{ padding: '7px', border: 'none', background: 'transparent', position: 'relative' }}
-          aria-label="Cart"
+          onClick={onOpenNotifications}
+          style={{ padding: '5px', border: 'none', background: 'transparent', position: 'relative', flexShrink: 0 }}
+          aria-label="Messages"
         >
-          <ShoppingCart size={20} color="#111216" />
-          {cartCount > 0 && (
-            <span
-              style={{
-                position: 'absolute',
-                top: 0,
-                right: 0,
-                background: 'var(--brand-accent)',
-                color: '#fff',
-                fontSize: '0.62rem',
-                fontWeight: 800,
-                borderRadius: 999,
-                minWidth: 16,
-                height: 16,
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              {cartCount}
-            </span>
-          )}
+          <MessageSquare size={19} color="#111216" />
         </button>
 
         <button
           type="button"
           className="wn-btn"
           onClick={onOpenNotifications}
-          style={{ padding: '7px', border: 'none', background: 'transparent', position: 'relative' }}
+          style={{ padding: '5px', border: 'none', background: 'transparent', position: 'relative', flexShrink: 0 }}
           aria-label="Notifications"
         >
-          <Bell size={20} color="#111216" />
+          <Bell size={19} color="#111216" />
           {unreadNotifications > 0 && (
             <span
               style={{
@@ -100,6 +84,45 @@ export const Navbar: React.FC<NavbarProps> = ({
               }}
             >
               {unreadNotifications}
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          className="wn-btn"
+          onClick={onOpenCart}
+          style={{
+            width: 34,
+            height: 34,
+            padding: 0,
+            borderRadius: 999,
+            border: '2px solid #111216',
+            background: '#ffe600',
+            position: 'relative',
+            flexShrink: 0,
+          }}
+          aria-label="Cart"
+        >
+          <ShoppingCart size={17} color="#111216" />
+          {cartCount > 0 && (
+            <span
+              style={{
+                position: 'absolute',
+                top: -4,
+                right: -4,
+                background: 'var(--brand-accent)',
+                color: '#fff',
+                fontSize: '0.62rem',
+                fontWeight: 800,
+                borderRadius: 999,
+                minWidth: 16,
+                height: 16,
+                display: 'grid',
+                placeItems: 'center',
+              }}
+            >
+              {cartCount}
             </span>
           )}
         </button>
@@ -249,9 +272,9 @@ export const Navbar: React.FC<NavbarProps> = ({
             type="button"
             className="wn-btn wn-btn-brand"
             onClick={() => navigate('/login')}
-            style={{ padding: '6px 11px', fontSize: '0.74rem', flexShrink: 0 }}
+            style={{ padding: '6px 10px', fontSize: '0.72rem', flexShrink: 0, whiteSpace: 'nowrap' }}
           >
-            <LogIn size={13} />
+            <LogIn size={12} />
             Sign In
           </button>
         )}

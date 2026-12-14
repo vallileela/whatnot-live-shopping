@@ -650,9 +650,9 @@ export const FeedPage: React.FC<FeedPageProps> = ({
                       </div>
                     )}
 
-                    {/* Product Name, Price, Seller & Buy Now / Join Live CTA */}
+                    {/* Product Name, Price, Seller & Buy Now / Add to Cart / Join Live CTA */}
                     <div className="reel-product-card">
-                      <img src={imgSrc} alt={item.title} />
+                      <img src={imgSrc} alt={item.title} loading="lazy" />
                       <div style={{ flex: 1, minWidth: 0 }}>
                         <div style={{ fontSize: '0.76rem', fontWeight: 800, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {item.activeAuction ? item.activeAuction.title : item.title}
@@ -678,10 +678,19 @@ export const FeedPage: React.FC<FeedPageProps> = ({
                           <button
                             type="button"
                             className="wn-btn"
-                            style={{ padding: '7px 9px', fontSize: '0.72rem', background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.2)', color: '#fff' }}
+                            style={{ padding: '7px 8px', fontSize: '0.72rem', background: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.2)', color: '#fff' }}
                             onClick={() => navigate(`/products/${item.productId}`)}
                           >
-                            Gallery
+                            Details
+                          </button>
+                          <button
+                            type="button"
+                            className="wn-btn"
+                            aria-label="Add to Cart"
+                            style={{ padding: '7px 8px', fontSize: '0.72rem', background: '#ffe600', borderColor: '#ffe600', color: '#141418' }}
+                            onClick={() => handleBuyOrAdd(item, false)}
+                          >
+                            <ShoppingCart size={13} />
                           </button>
                           <button
                             type="button"

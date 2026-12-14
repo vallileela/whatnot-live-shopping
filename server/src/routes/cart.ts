@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { db, mapPaymentIntentRow } from '../db.js';
+import { db, mapAddressRow, mapPaymentIntentRow, recordSuspiciousEvent } from '../db.js';
 import { AuthedRequest, requireAuth } from '../middleware/auth.js';
 import { FLAT_SHIPPING_CENTS } from '../realtime/auctionEngine.js';
 import { createOrderRecord } from '../realtime/socketHandlers.js';
@@ -12,7 +12,7 @@ export const cartRouter = Router();
 function getUserCart(userId: string): CartItem[] {
   const rows = db
     .prepare(`
-      SELECT c.id, c.user_id, c.product_id, c.quantity,
+      SELECT c.id, c.user_id, c.product_id, c.quantity, c.selected_color, c.selected_size,
              p.title, p.image_url, p.price_cents, p.stock, p.seller_id, p.seller_name
       FROM cart_items c
       JOIN products p ON p.id = c.product_id
@@ -32,8 +32,67 @@ function getUserCart(userId: string): CartItem[] {
     stock: Number(r.stock),
     sellerId: String(r.seller_id),
     sellerName: String(r.seller_name),
+    selectedColor: String(r.selected_color || ''),
+    selectedSize: String(r.selected_size || ''),
   }));
 }
+
+// Saved Shipping Addresses
+cartRouter.get('/addresses', requireAuth, (req: AuthedRequest, res) => {
+  const rows = db
+    .prepare('SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, created_at DESC')
+    .all(req.user!.id) as Array<Record<string, unknown>>;
+  res.json(rows.map(mapAddressRow));
+});
+
+cartRouter.post('/addresses', requireAuth, (req: AuthedRequest, res) => {
+  const user = req.user!;
+  const label = String(req.body?.label ?? 'Home').trim().slice(0, 30) || 'Home';
+  const fullName = String(req.body?.fullName ?? user.displayName).trim().slice(0, 80);
+  const phone = String(req.body?.phone ?? '').trim().slice(0, 30);
+  const line1 = String(req.body?.line1 ?? '').trim().slice(0, 140);
+  const city = String(req.body?.city ?? '').trim().slice(0, 60);
+  const state = String(req.body?.state ?? '').trim().slice(0, 60);
+  const postalCode = String(req.body?.postalCode ?? '').trim().slice(0, 24);
+  const country = String(req.body?.country ?? 'US').trim().slice(0, 40) || 'US';
+  const isDefault = Boolean(req.body?.isDefault);
+
+  if (!fullName || !line1 || !city || !postalCode) {
+    return res.status(400).json({ error: 'Name, street address, city, and postal code are required.' });
+  }
+
+  const countRow = db.prepare('SELECT COUNT(*) AS c FROM addresses WHERE user_id = ?').get(user.id) as { c: number };
+  const markDefault = isDefault || countRow.c === 0 ? 1 : 0;
+  if (markDefault) {
+    db.prepare('UPDATE addresses SET is_default = 0 WHERE user_id = ?').run(user.id);
+  }
+
+  const id = `addr-${uuidv4().slice(0, 8)}`;
+  db.prepare(`
+    INSERT INTO addresses (id, user_id, label, full_name, phone, line1, city, state, postal_code, country, is_default, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, user.id, label, fullName, phone, line1, city, state, postalCode, country, markDefault, Date.now());
+
+  const created = db.prepare('SELECT * FROM addresses WHERE id = ?').get(id) as Record<string, unknown>;
+  res.status(201).json(mapAddressRow(created));
+});
+
+cartRouter.patch('/addresses/:id/default', requireAuth, (req: AuthedRequest, res) => {
+  const addrId = String(req.params.id);
+  const existing = db
+    .prepare('SELECT id FROM addresses WHERE id = ? AND user_id = ?')
+    .get(addrId, req.user!.id);
+  if (!existing) return res.status(404).json({ error: 'Address not found' });
+
+  db.prepare('UPDATE addresses SET is_default = 0 WHERE user_id = ?').run(req.user!.id);
+  db.prepare('UPDATE addresses SET is_default = 1 WHERE id = ?').run(addrId);
+  res.json({ ok: true });
+});
+
+cartRouter.delete('/addresses/:id', requireAuth, (req: AuthedRequest, res) => {
+  db.prepare('DELETE FROM addresses WHERE id = ? AND user_id = ?').run(String(req.params.id), req.user!.id);
+  res.json({ ok: true });
+});
 
 cartRouter.get('/cart', requireAuth, (req: AuthedRequest, res) => {
   res.json(getUserCart(req.user!.id));
@@ -43,6 +102,8 @@ cartRouter.post('/cart', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;
   const productId = String(req.body?.productId ?? '');
   const qty = Math.max(1, Number(req.body?.quantity ?? 1));
+  const selectedColor = String(req.body?.selectedColor ?? '').trim().slice(0, 40);
+  const selectedSize = String(req.body?.selectedSize ?? '').trim().slice(0, 30);
 
   const prod = db.prepare('SELECT * FROM products WHERE id = ? AND is_active = 1').get(productId) as
     | Record<string, unknown>
@@ -62,15 +123,13 @@ cartRouter.post('/cart', requireAuth, (req: AuthedRequest, res) => {
 
   if (existing) {
     const nextQty = Math.min(stock, existing.quantity + qty);
-    db.prepare('UPDATE cart_items SET quantity = ? WHERE id = ?').run(nextQty, existing.id);
+    db.prepare(
+      'UPDATE cart_items SET quantity = ?, selected_color = COALESCE(NULLIF(?, \'\'), selected_color), selected_size = COALESCE(NULLIF(?, \'\'), selected_size) WHERE id = ?',
+    ).run(nextQty, selectedColor, selectedSize, existing.id);
   } else {
-    db.prepare('INSERT INTO cart_items (id, user_id, product_id, quantity, created_at) VALUES (?, ?, ?, ?, ?)').run(
-      uuidv4(),
-      user.id,
-      productId,
-      qty,
-      Date.now(),
-    );
+    db.prepare(
+      'INSERT INTO cart_items (id, user_id, product_id, quantity, selected_color, selected_size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run(uuidv4(), user.id, productId, qty, selectedColor, selectedSize, Date.now());
   }
 
   res.status(201).json(getUserCart(user.id));
@@ -100,7 +159,6 @@ cartRouter.delete('/cart/:itemId', requireAuth, (req: AuthedRequest, res) => {
 
 /**
  * Step 1 of Checkout: Creates a pending PaymentIntent after validating stock & wallet balance.
- * Orders are NOT created or marked paid until /checkout/confirm succeeds.
  */
 cartRouter.post('/checkout/intent', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;
@@ -146,6 +204,8 @@ cartRouter.post('/checkout/confirm', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;
   const paymentIntentId = String(req.body?.paymentIntentId ?? '');
   const simulateFailure = Boolean(req.body?.simulateFailure);
+  const explicitAddress = String(req.body?.shippingAddress ?? '').trim().slice(0, 260);
+  const addressId = req.body?.addressId ? String(req.body.addressId) : '';
 
   const piRow = db
     .prepare('SELECT * FROM payment_intents WHERE id = ? AND user_id = ?')
@@ -159,7 +219,27 @@ cartRouter.post('/checkout/confirm', requireAuth, (req: AuthedRequest, res) => {
 
   if (simulateFailure) {
     db.prepare("UPDATE payment_intents SET status = 'failed' WHERE id = ?").run(pi.id);
+    recordSuspiciousEvent({
+      userId: user.id,
+      username: user.username,
+      eventType: 'payment_declined',
+      severity: 'low',
+      details: `Payment intent ${pi.id} declined during checkout.`,
+    });
     return res.status(402).json({ error: 'Payment authorization failed (simulated decline). Order not created.' });
+  }
+
+  let resolvedAddress = explicitAddress;
+  if (!resolvedAddress) {
+    const addrRow = (
+      addressId
+        ? db.prepare('SELECT * FROM addresses WHERE id = ? AND user_id = ?').get(addressId, user.id)
+        : db.prepare('SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, created_at DESC LIMIT 1').get(user.id)
+    ) as Record<string, unknown> | undefined;
+    if (addrRow) {
+      const a = mapAddressRow(addrRow);
+      resolvedAddress = `${a.fullName}, ${a.line1}, ${a.city} ${a.state} ${a.postalCode} (${a.country})`;
+    }
   }
 
   const items = getUserCart(user.id);
@@ -178,6 +258,9 @@ cartRouter.post('/checkout/confirm', requireAuth, (req: AuthedRequest, res) => {
       return res.status(409).json({ error: `Insufficient stock for "${item.title}".` });
     }
 
+    const variantParts = [item.selectedColor, item.selectedSize].filter(Boolean);
+    const selectedVariant = variantParts.join(' / ');
+
     const order = createOrderRecord({
       showId: 'catalog-checkout',
       showTitle: 'SHOPON Marketplace',
@@ -191,6 +274,8 @@ cartRouter.post('/checkout/confirm', requireAuth, (req: AuthedRequest, res) => {
       amountCents: item.priceCents * item.quantity,
       shippingCents: idx === 0 ? pi.shippingCents : 0,
       paymentIntentId: pi.id,
+      shippingAddress: resolvedAddress,
+      selectedVariant,
     });
     createdOrders.push(order);
 

@@ -4,7 +4,7 @@
   "description": "Live video shopping, vertical discovery, real-time auctions, and instant checkout",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0d0e12",
+  "background_color": "#FFE600",
   "theme_color": "#ff245b",
   "icons": [
     {

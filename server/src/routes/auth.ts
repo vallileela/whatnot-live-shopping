@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { db, mapUserRow } from '../db.js';
+import { db, mapUserRow, recordSuspiciousEvent } from '../db.js';
 import {
   AuthedRequest,
   hashPassword,
@@ -11,6 +11,7 @@ import {
 import { UserRole } from '../types.js';
 
 export const authRouter = Router();
+const failedLoginTracker = new Map<string, { count: number; firstAt: number }>();
 
 authRouter.get('/users', (_req, res) => {
   const rows = db
@@ -33,8 +34,17 @@ authRouter.patch('/me', requireAuth, (req: AuthedRequest, res) => {
   const user = req.user!;
   const displayName = String(req.body?.displayName ?? user.displayName).trim() || user.displayName;
   const bio = String(req.body?.bio ?? user.bio).trim().slice(0, 300);
+  const storeName = String(req.body?.storeName ?? user.storeName).trim().slice(0, 80);
+  const storeLocation = String(req.body?.storeLocation ?? user.storeLocation).trim().slice(0, 80);
+  const shippingPolicy =
+    String(req.body?.shippingPolicy ?? user.shippingPolicy).trim().slice(0, 240) ||
+    user.shippingPolicy;
 
-  db.prepare('UPDATE users SET display_name = ?, bio = ? WHERE id = ?').run(displayName, bio, user.id);
+  db.prepare(`
+    UPDATE users
+    SET display_name = ?, bio = ?, store_name = ?, store_location = ?, shipping_policy = ?
+    WHERE id = ?
+  `).run(displayName, bio, storeName, storeLocation, shippingPolicy, user.id);
   const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id) as Record<string, unknown>;
   res.json(mapUserRow(updated));
 });
@@ -108,15 +118,99 @@ authRouter.post('/login', (req, res) => {
   const storedHash = row.password_hash ? String(row.password_hash) : '';
   if (storedHash) {
     if (!password || !verifyPassword(password, storedHash)) {
+      const now = Date.now();
+      const entry = failedLoginTracker.get(identifier);
+      const nextCount = entry && now - entry.firstAt < 600_000 ? entry.count + 1 : 1;
+      failedLoginTracker.set(identifier, {
+        count: nextCount,
+        firstAt: entry && now - entry.firstAt < 600_000 ? entry.firstAt : now,
+      });
+      if (nextCount >= 5) {
+        recordSuspiciousEvent({
+          userId: user.id,
+          username: user.username,
+          eventType: 'failed_login_burst',
+          severity: 'medium',
+          details: `${nextCount} failed password attempts for "${identifier}".`,
+        });
+      }
       return res.status(401).json({ error: 'Invalid password.' });
     }
   }
+  failedLoginTracker.delete(identifier);
 
   const token = signAuthToken(user);
   res.json({ user, token });
 });
 
+authRouter.post('/forgot-password', (req, res) => {
+  const identifier = String(req.body?.identifier ?? req.body?.email ?? '').trim().toLowerCase();
+  if (!identifier) {
+    return res.status(400).json({ error: 'Please enter your email or username.' });
+  }
+
+  const row = db
+    .prepare('SELECT id, email, username FROM users WHERE lower(email) = ? OR lower(username) = ?')
+    .get(identifier, identifier) as { id: string; email: string; username: string } | undefined;
+
+  if (!row) {
+    return res.json({
+      ok: true,
+      message: 'If a matching SHOPON account exists, a 6-digit recovery code has been issued.',
+    });
+  }
+
+  const code = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = Date.now() + 15 * 60 * 1000;
+  db.prepare('UPDATE users SET reset_code = ?, reset_expires_at = ? WHERE id = ?').run(
+    code,
+    expiresAt,
+    row.id,
+  );
+
+  res.json({
+    ok: true,
+    message: '6-digit verification code generated (expires in 15 minutes).',
+    ...(!process.env.SMTP_HOST ? { sandboxResetCode: code } : {}),
+  });
+});
+
+authRouter.post('/reset-password', (req, res) => {
+  const identifier = String(req.body?.identifier ?? req.body?.email ?? '').trim().toLowerCase();
+  const code = String(req.body?.code ?? '').trim();
+  const newPassword = String(req.body?.newPassword ?? '');
+
+  if (!identifier || !code) {
+    return res.status(400).json({ error: 'Email/username and 6-digit recovery code are required.' });
+  }
+  if (newPassword.length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters.' });
+  }
+
+  const row = db
+    .prepare('SELECT id, reset_code, reset_expires_at FROM users WHERE lower(email) = ? OR lower(username) = ?')
+    .get(identifier, identifier) as
+    | { id: string; reset_code: string | null; reset_expires_at: number | null }
+    | undefined;
+
+  if (!row || !row.reset_code || row.reset_code !== code) {
+    return res.status(400).json({ error: 'Invalid verification code.' });
+  }
+  if (!row.reset_expires_at || row.reset_expires_at < Date.now()) {
+    return res.status(400).json({ error: 'Verification code expired. Request a new one.' });
+  }
+
+  db.prepare(
+    'UPDATE users SET password_hash = ?, reset_code = NULL, reset_expires_at = NULL WHERE id = ?',
+  ).run(hashPassword(newPassword), row.id);
+
+  res.json({ ok: true, message: 'Password updated! You can now sign in with your new password.' });
+});
+
 authRouter.post('/demo-login', (req, res) => {
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(403).json({ error: 'Demo login is disabled in production.' });
+  }
   const userId = String(req.body?.userId ?? '');
   if (!userId) return res.status(400).json({ error: 'userId is required.' });
 

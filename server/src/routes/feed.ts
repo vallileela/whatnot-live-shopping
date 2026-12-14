@@ -102,7 +102,7 @@ export function createFeedRouter(ctx: RoomContext): Router {
 
     if (!onlyLive) {
       const products = db
-        .prepare('SELECT * FROM products WHERE is_active = 1 AND stock > 0 ORDER BY created_at DESC')
+        .prepare("SELECT * FROM products WHERE is_active = 1 AND status != 'draft' AND stock > 0 ORDER BY created_at DESC")
         .all()
         .map((r) => mapProductRow(r as Record<string, unknown>));
 

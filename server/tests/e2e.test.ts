@@ -15,6 +15,7 @@ import { productsRouter } from '../src/routes/products.ts';
 import { createFeedRouter } from '../src/routes/feed.ts';
 import { cartRouter } from '../src/routes/cart.ts';
 import { createAdminRouter } from '../src/routes/admin.ts';
+import { createSocialRouter } from '../src/routes/social.ts';
 import { UPLOADS_DIR, uploadsRouter } from '../src/routes/uploads.ts';
 
 seedIfEmpty();
@@ -32,6 +33,7 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
   app.use('/api/orders', ordersRouter);
   app.use('/api', productsRouter);
   app.use('/api', createFeedRouter(ctx));
+  app.use('/api', createSocialRouter(ctx));
   app.use('/api', cartRouter);
   app.use('/api', uploadsRouter);
   app.use('/api/admin', createAdminRouter(ctx));
@@ -202,7 +204,7 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
     );
     assert.equal(confirmOk.status, 200);
     assert.equal(confirmOk.data.confirmed, true);
-    assert.equal(confirmOk.data.orders[0].status, 'paid');
+    assert.equal(confirmOk.data.orders[0].status, 'processing');
 
     const prodAfterConfirm = await apiCall<{ stock: number }>(`/api/products/${productId}`);
     assert.equal(prodAfterConfirm.data.stock, 1);
@@ -355,7 +357,98 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
     }
 
     ctx.auctionEngine.forceEnd(showId);
+
+    // 7. Forgot password + Reset password flow
+    const forgotRes = await apiCall<{ ok: boolean; sandboxResetCode?: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ identifier: `e2ebuyer_${suffix}` }),
+    });
+    assert.equal(forgotRes.status, 200);
+    assert.ok(forgotRes.data.sandboxResetCode);
+
+    const resetRes = await apiCall<{ ok: boolean }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        identifier: `e2ebuyer_${suffix}`,
+        code: forgotRes.data.sandboxResetCode,
+        newPassword: 'newpassword123',
+      }),
+    });
+    assert.equal(resetRes.status, 200);
+
+    // 8. Saved Address + Product Q&A + Direct Message + Order Cancellation/Refund + Report
+    const addrRes = await apiCall<{ id: string }>('/api/addresses', {
+      method: 'POST',
+      token: buyerToken,
+      body: JSON.stringify({
+        label: 'Work',
+        fullName: 'E2E Buyer',
+        line1: '100 Market St',
+        city: 'SF',
+        state: 'CA',
+        postalCode: '94105',
+      }),
+    });
+    assert.equal(addrRes.status, 201);
+
+    const qRes = await apiCall<{ id: string }>(`/api/products/${productId}/questions`, {
+      method: 'POST',
+      token: buyerToken,
+      body: JSON.stringify({ question: 'Does this ship today?' }),
+    });
+    assert.equal(qRes.status, 201);
+    const ansRes = await apiCall<{ answer: string }>(`/api/questions/${qRes.data.id}/answer`, {
+      method: 'PATCH',
+      token: sellerToken,
+      body: JSON.stringify({ answer: 'Yes, packed same day!' }),
+    });
+    assert.equal(ansRes.status, 200);
+    assert.equal(ansRes.data.answer, 'Yes, packed same day!');
+
+    const dmRes = await apiCall<{ id: string }>('/api/messages', {
+      method: 'POST',
+      token: buyerToken,
+      body: JSON.stringify({ receiverId: sellerReg.data.user.id, text: 'Hello host!' }),
+    });
+    assert.equal(dmRes.status, 201);
+
+    const repRes = await apiCall<{ id: string }>('/api/reports', {
+      method: 'POST',
+      token: buyerToken,
+      body: JSON.stringify({ targetType: 'product', targetId: productId, reason: 'E2E moderation check' }),
+    });
+    assert.equal(repRes.status, 201);
+
+    // Buyer buys another unit in cart -> cancels order -> refunded + stock restored
+    await apiCall('/api/cart', {
+      method: 'POST',
+      token: buyerToken,
+      body: JSON.stringify({ productId, quantity: 1 }),
+    });
+    const intent2 = await apiCall<{ paymentIntent: { id: string } }>('/api/checkout/intent', {
+      method: 'POST',
+      token: buyerToken,
+      body: JSON.stringify({ methodLabel: 'Test Card' }),
+    });
+    const conf2 = await apiCall<{ orders: Array<{ id: string }> }>('/api/checkout/confirm', {
+      method: 'POST',
+      token: buyerToken,
+      body: JSON.stringify({ paymentIntentId: intent2.data.paymentIntent.id }),
+    });
+    assert.equal(conf2.status, 200);
+    const cancelRes = await apiCall<{ status: string }>(`/api/orders/${conf2.data.orders[0].id}/cancel`, {
+      method: 'POST',
+      token: buyerToken,
+      body: JSON.stringify({ reason: 'Changed mind in E2E test' }),
+    });
+    assert.equal(cancelRes.status, 200);
+    assert.equal(cancelRes.data.status, 'cancelled');
   } finally {
+    db.prepare('DELETE FROM reports WHERE reporter_name LIKE ?').run('e2e%');
+    db.prepare('DELETE FROM direct_messages WHERE sender_id IN (SELECT id FROM users WHERE username LIKE ?) OR receiver_id IN (SELECT id FROM users WHERE username LIKE ?)').run('e2e%', 'e2e%');
+    db.prepare('DELETE FROM product_questions WHERE buyer_name LIKE ?').run('e2e%');
+    db.prepare('DELETE FROM addresses WHERE user_id IN (SELECT id FROM users WHERE username LIKE ?)').run('e2e%');
+    db.prepare('DELETE FROM suspicious_events WHERE username LIKE ?').run('e2e%');
     db.prepare('DELETE FROM bids WHERE username LIKE ?').run('e2e%');
     db.prepare('DELETE FROM chat_messages WHERE username LIKE ?').run('e2e%');
     db.prepare('DELETE FROM feed_comments WHERE username LIKE ?').run('e2e%');

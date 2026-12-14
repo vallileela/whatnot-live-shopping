@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink, Film, ImagePlus, PackagePlus, Play, Plus, Radio, Trash2, Truck, X } from 'lucide-react';
+import { ExternalLink, Film, HelpCircle, ImagePlus, PackagePlus, Play, Plus, Radio, Store, Trash2, Truck, X } from 'lucide-react';
 import { api, formatMoney, resolveMediaUrl } from '../lib/api';
-import { Order, OrderStatus, Product, Show, User } from '../types';
+import { Order, OrderStatus, Product, ProductQuestion, ProductSpec, Show, User } from '../types';
 
 interface SellerStudioPageProps {
   currentUser: User | null;
@@ -13,10 +13,15 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
   currentUser,
   onLogout,
 }) => {
-  const [tab, setTab] = useState<'overview' | 'products' | 'shows' | 'orders'>('overview');
+  const [tab, setTab] = useState<'overview' | 'products' | 'shows' | 'orders' | 'questions' | 'store'>('overview');
   const [myShows, setMyShows] = useState<Show[]>([]);
   const [myProducts, setMyProducts] = useState<Product[]>([]);
   const [sellerOrders, setSellerOrders] = useState<Order[]>([]);
+  const [questions, setQuestions] = useState<ProductQuestion[]>([]);
+  const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const [storeName, setStoreName] = useState(currentUser?.storeName || currentUser?.displayName || '');
+  const [storeLocation, setStoreLocation] = useState(currentUser?.storeLocation || '');
+  const [shippingPolicy, setShippingPolicy] = useState(currentUser?.shippingPolicy || '');
   const [selectedShowId, setSelectedShowId] = useState('');
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -27,6 +32,10 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
   const [prodCat, setProdCat] = useState('Trading Cards');
   const [prodPriceDollars, setProdPriceDollars] = useState('25');
   const [prodStock, setProdStock] = useState('5');
+  const [prodColors, setProdColors] = useState('');
+  const [prodSizes, setProdSizes] = useState('');
+  const [prodSpecsText, setProdSpecsText] = useState('');
+  const [prodStatus, setProdStatus] = useState<'published' | 'draft'>('published');
   const [prodImg, setProdImg] = useState('');
   const [prodGallery, setProdGallery] = useState<string[]>([]);
   const [prodVid, setProdVid] = useState('');
@@ -57,15 +66,19 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
 
   const loadData = useCallback(async () => {
     if (!currentUser) return;
-    const [allShows, products, orders] = await Promise.all([
+    const [allShows, products, orders, qs] = await Promise.all([
       api.getShows(),
-      api.getProducts({ sellerId: currentUser.id }),
+      api.getProducts({ sellerId: currentUser.id, includeDrafts: true }),
       api.getOrders({ sellerId: currentUser.id }),
+      currentUser.role === 'seller' || currentUser.role === 'admin'
+        ? api.getSellerQuestions().catch(() => [] as ProductQuestion[])
+        : Promise.resolve([] as ProductQuestion[]),
     ]);
     const mine = allShows.filter((s) => s.sellerId === currentUser.id);
     setMyShows(mine);
     setMyProducts(products);
     setSellerOrders(orders);
+    setQuestions(qs);
     if (!selectedShowId && mine.length > 0) {
       setSelectedShowId(mine[0].id);
     }
@@ -145,6 +158,19 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
+    const colors = prodColors.split(',').map((s) => s.trim()).filter(Boolean);
+    const sizes = prodSizes.split(',').map((s) => s.trim()).filter(Boolean);
+    const specs: ProductSpec[] = prodSpecsText
+      .split(/\r?\n/)
+      .map((line) => {
+        const idx = line.indexOf(':');
+        if (idx <= 0) return null;
+        const label = line.slice(0, idx).trim();
+        const value = line.slice(idx + 1).trim();
+        return label && value ? { label, value } : null;
+      })
+      .filter((x): x is ProductSpec => x !== null);
+
     const payload = {
       title: prodTitle,
       description: prodDesc,
@@ -152,6 +178,10 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
       imageUrl: prodImg || prodGallery[0] || undefined,
       videoUrl: prodVid || undefined,
       mediaUrls: prodGallery,
+      colors,
+      sizes,
+      specs,
+      status: prodStatus,
       priceCents: Math.round(parseFloat(prodPriceDollars) * 100) || 100,
       stock: parseInt(prodStock, 10) || 0,
     };
@@ -160,11 +190,15 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
       notify(`Updated "${prodTitle}"`);
     } else {
       await api.createProduct(payload);
-      notify(`Created "${prodTitle}"`);
+      notify(prodStatus === 'draft' ? `Saved draft "${prodTitle}"` : `Published "${prodTitle}"`);
     }
     setEditingProdId(null);
     setProdTitle('');
     setProdDesc('');
+    setProdColors('');
+    setProdSizes('');
+    setProdSpecsText('');
+    setProdStatus('published');
     setProdImg('');
     setProdGallery([]);
     setProdVid('');
@@ -178,6 +212,10 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
     setProdCat(p.category);
     setProdPriceDollars(String(Math.round(p.priceCents / 100)));
     setProdStock(String(p.stock));
+    setProdColors((p.colors ?? []).join(', '));
+    setProdSizes((p.sizes ?? []).join(', '));
+    setProdSpecsText((p.specs ?? []).map((s) => `${s.label}: ${s.value}`).join('\n'));
+    setProdStatus(p.status === 'draft' ? 'draft' : 'published');
     setProdImg(p.imageUrl);
     setProdGallery(p.mediaUrls ?? []);
     setProdVid(p.videoUrl);
@@ -250,14 +288,27 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
       </div>
 
       <div className="cat-scroll" style={{ padding: 0 }}>
-        {(['overview', 'products', 'shows', 'orders'] as const).map((t) => (
+        {(['overview', 'products', 'shows', 'orders', 'questions', 'store'] as const).map((t) => (
           <button
             key={t}
             type="button"
             className={`cat-chip ${tab === t ? 'active' : ''}`}
-            onClick={() => setTab(t)}
+            onClick={() => {
+              setTab(t);
+              void loadData();
+            }}
           >
-            {t === 'overview' ? 'Dashboard' : t === 'products' ? `Products (${myProducts.length})` : t === 'shows' ? `Shows (${myShows.length})` : `Orders (${sellerOrders.length})`}
+            {t === 'overview'
+              ? 'Dashboard'
+              : t === 'products'
+              ? `Products (${myProducts.length})`
+              : t === 'shows'
+              ? `Shows (${myShows.length})`
+              : t === 'orders'
+              ? `Orders (${sellerOrders.length})`
+              : t === 'questions'
+              ? `Q&A (${questions.filter((q) => !q.answer).length})`
+              : 'Store'}
           </button>
         ))}
       </div>
@@ -336,6 +387,29 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
             <div className="wn-field">
               <label>Description</label>
               <textarea rows={2} value={prodDesc} onChange={(e) => setProdDesc(e.target.value)} placeholder="Condition, grading, shipping info..." />
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+              <div className="wn-field">
+                <label>Colours (comma-separated)</label>
+                <input value={prodColors} onChange={(e) => setProdColors(e.target.value)} placeholder="Black, White, Red" />
+              </div>
+              <div className="wn-field">
+                <label>Sizes (comma-separated)</label>
+                <input value={prodSizes} onChange={(e) => setProdSizes(e.target.value)} placeholder="S, M, L or US 10" />
+              </div>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 8 }}>
+              <div className="wn-field">
+                <label>Specifications (Label: Value per line)</label>
+                <textarea rows={2} value={prodSpecsText} onChange={(e) => setProdSpecsText(e.target.value)} placeholder={"Condition: Brand New\nMaterial: 100% Cotton"} />
+              </div>
+              <div className="wn-field">
+                <label htmlFor="prod-status-select">Listing Status</label>
+                <select id="prod-status-select" value={prodStatus} onChange={(e) => setProdStatus(e.target.value as 'published' | 'draft')}>
+                  <option value="published">Published</option>
+                  <option value="draft">Save as Draft</option>
+                </select>
+              </div>
             </div>
             {uploadError && (
               <div style={{ color: '#e11d48', fontSize: '0.78rem', fontWeight: 700 }}>{uploadError}</div>
@@ -477,6 +551,7 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
                   <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>{p.title}</div>
                   <div style={{ fontSize: '0.74rem', color: 'var(--muted-light)' }}>
                     {formatMoney(p.priceCents)} · {p.stock} in stock · {p.category}
+                    {p.status === 'draft' && <span className="tag-pill" style={{ marginLeft: 6, background: '#fef3c7', color: '#b45309' }}>DRAFT</span>}
                     {p.videoUrl && <span className="tag-pill live" style={{ marginLeft: 6 }}>▶ Video</span>}
                   </div>
                 </div>
@@ -629,7 +704,7 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
                   </div>
                 </div>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {(['packed', 'shipped', 'delivered'] as OrderStatus[]).map((st) => (
+                  {(['processing', 'packed', 'shipped', 'delivered'] as OrderStatus[]).map((st) => (
                     <button
                       key={st}
                       type="button"
@@ -640,11 +715,104 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
                       Mark {st}
                     </button>
                   ))}
+                  {o.status !== 'cancelled' && o.status !== 'refunded' && o.status !== 'delivered' && (
+                    <button
+                      type="button"
+                      className="wn-btn"
+                      style={{ padding: '4px 10px', fontSize: '0.72rem', color: '#e11d48' }}
+                      onClick={async () => {
+                        await api.cancelOrder(o.id, 'Refunded by seller');
+                        notify('Order refunded');
+                        await loadData();
+                      }}
+                    >
+                      Refund
+                    </button>
+                  )}
                 </div>
               </div>
             ))
           )}
         </div>
+      )}
+
+      {tab === 'questions' && (
+        <div className="wn-card-light">
+          <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <HelpCircle size={15} color="#ff245b" />
+            Customer Product Questions ({questions.length})
+          </div>
+          {questions.length === 0 ? (
+            <div style={{ fontSize: '0.82rem', color: 'var(--muted-light)' }}>No buyer questions yet.</div>
+          ) : (
+            questions.map((q) => (
+              <div key={q.id} style={{ borderTop: '1px solid var(--border-light)', paddingTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                <div style={{ fontSize: '0.74rem', color: 'var(--muted-light)' }}>
+                  Product: <strong>{q.productTitle || q.productId}</strong> · From @{q.buyerName}
+                </div>
+                <div style={{ fontWeight: 700, fontSize: '0.84rem' }}>Q: {q.question}</div>
+                {q.answer ? (
+                  <div style={{ fontSize: '0.8rem', color: '#059669' }}>
+                    <strong>Answered:</strong> {q.answer}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <input
+                      value={answerDrafts[q.id] || ''}
+                      onChange={(e) => setAnswerDrafts((d) => ({ ...d, [q.id]: e.target.value }))}
+                      placeholder="Write your reply..."
+                      style={{ flex: 1, background: 'var(--surface-light)', border: '1px solid var(--border-light)', borderRadius: 8, padding: '6px 10px', fontSize: '16px' }}
+                    />
+                    <button
+                      type="button"
+                      className="wn-btn wn-btn-brand"
+                      onClick={async () => {
+                        const ans = (answerDrafts[q.id] || '').trim();
+                        if (!ans) return;
+                        await api.answerProductQuestion(q.id, ans);
+                        notify('Reply sent to buyer!');
+                        await loadData();
+                      }}
+                    >
+                      Reply
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'store' && (
+        <form
+          className="wn-card-light"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            await api.updateMe({ storeName, storeLocation, shippingPolicy });
+            notify('Store profile updated!');
+          }}
+        >
+          <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+            <Store size={15} color="#ff245b" />
+            Storefront Profile
+          </div>
+          <div className="wn-field">
+            <label htmlFor="studio-store-name">Store Name</label>
+            <input id="studio-store-name" value={storeName} onChange={(e) => setStoreName(e.target.value)} required />
+          </div>
+          <div className="wn-field">
+            <label htmlFor="studio-store-location">Location</label>
+            <input id="studio-store-location" value={storeLocation} onChange={(e) => setStoreLocation(e.target.value)} placeholder="e.g. Austin, TX" />
+          </div>
+          <div className="wn-field">
+            <label>Shipping Policy</label>
+            <textarea rows={2} value={shippingPolicy} onChange={(e) => setShippingPolicy(e.target.value)} />
+          </div>
+          <button type="submit" className="wn-btn wn-btn-brand" style={{ alignSelf: 'flex-start' }}>
+            Save Store Info
+          </button>
+        </form>
       )}
     </div>
   );

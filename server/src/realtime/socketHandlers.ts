@@ -38,6 +38,8 @@ export function createOrderRecord(params: {
   amountCents: number;
   shippingCents?: number;
   paymentIntentId?: string | null;
+  shippingAddress?: string;
+  selectedVariant?: string;
 }): Order {
   const shippingCents = params.shippingCents ?? FLAT_SHIPPING_CENTS;
   const platformFeeCents = Math.round(params.amountCents * PLATFORM_FEE_RATE);
@@ -59,9 +61,12 @@ export function createOrderRecord(params: {
     shippingCents,
     platformFeeCents,
     sellerPayoutCents,
-    status: 'paid',
+    status: 'processing',
     trackingNumber: null,
     paymentIntentId: params.paymentIntentId ?? null,
+    shippingAddress: params.shippingAddress ?? '',
+    selectedVariant: params.selectedVariant ?? '',
+    refundReason: null,
     createdAt: now,
     updatedAt: now,
   };
@@ -73,8 +78,9 @@ export function createOrderRecord(params: {
         id, show_id, show_title, listing_id, listing_title,
         buyer_id, buyer_name, seller_id, seller_name, sale_type,
         amount_cents, shipping_cents, platform_fee_cents, seller_payout_cents,
-        status, tracking_number, payment_intent_id, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        status, tracking_number, payment_intent_id, shipping_address, selected_variant,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       order.id,
       order.showId,
@@ -93,6 +99,8 @@ export function createOrderRecord(params: {
       order.status,
       order.trackingNumber,
       order.paymentIntentId,
+      order.shippingAddress,
+      order.selectedVariant,
       order.createdAt,
       order.updatedAt,
     );
@@ -303,7 +311,7 @@ export function initRealtime(io: Server): RoomContext {
     socket.on(
       'chat:send',
       (
-        payload: { showId: string; userId: string; text: string },
+        payload: { showId: string; userId: string; text: string; isQuestion?: boolean },
         ack?: (res: { ok: boolean; error?: string; message?: ChatMessage }) => void,
       ) => {
         const text = payload?.text?.trim();
@@ -325,6 +333,7 @@ export function initRealtime(io: Server): RoomContext {
           return;
         }
         const show = mapShowRow(showRow);
+        const isQuestion = Boolean(payload?.isQuestion);
 
         const msg: ChatMessage = {
           id: uuidv4(),
@@ -333,13 +342,14 @@ export function initRealtime(io: Server): RoomContext {
           username: user.username,
           roleBadge: user.id === show.sellerId ? 'host' : 'buyer',
           text: text.slice(0, 400),
+          isQuestion,
           createdAt: Date.now(),
         };
 
         db.prepare(`
-          INSERT INTO chat_messages (id, show_id, user_id, username, role_badge, text, created_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?)
-        `).run(msg.id, msg.showId, msg.userId, msg.username, msg.roleBadge, msg.text, msg.createdAt);
+          INSERT INTO chat_messages (id, show_id, user_id, username, role_badge, text, is_question, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(msg.id, msg.showId, msg.userId, msg.username, msg.roleBadge, msg.text, isQuestion ? 1 : 0, msg.createdAt);
 
         io.to(`show:${show.id}`).emit('chat:message', msg);
         ack?.({ ok: true, message: msg });

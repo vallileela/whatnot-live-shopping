@@ -1,18 +1,26 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
-import { db, mapProductRow, mapShowRow, mapUserRow } from '../db.js';
+import { db, mapProductRow, mapQuestionRow, mapShowRow, mapUserRow } from '../db.js';
 import { AuthedRequest, getOptionalUser, requireAuth, requireRole } from '../middleware/auth.js';
-import { emitFeedRefresh } from '../services/notifications.js';
+import { emitFeedRefresh, pushNotification } from '../services/notifications.js';
 
 export const productsRouter = Router();
 
 productsRouter.get('/products', (req, res) => {
+  const viewer = getOptionalUser(req);
   const category = typeof req.query.category === 'string' ? req.query.category.trim() : '';
   const sellerId = typeof req.query.sellerId === 'string' ? req.query.sellerId.trim() : '';
+  const includeDrafts =
+    req.query.includeDrafts === 'true' &&
+    Boolean(viewer && ((sellerId && viewer.id === sellerId) || viewer.role === 'admin'));
   const q = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
 
   let rows = db
-    .prepare('SELECT * FROM products WHERE is_active = 1 ORDER BY created_at DESC')
+    .prepare(
+      includeDrafts
+        ? 'SELECT * FROM products WHERE is_active = 1 ORDER BY created_at DESC'
+        : "SELECT * FROM products WHERE is_active = 1 AND status != 'draft' ORDER BY created_at DESC",
+    )
     .all() as Array<Record<string, unknown>>;
 
   if (sellerId) {
@@ -55,6 +63,24 @@ productsRouter.post('/products', requireAuth, requireRole('seller', 'admin'), (r
     'https://images.unsplash.com/photo-1613771404784-3a5686aa2be3?auto=format&fit=crop&w=800&q=80';
   const videoUrl = String(req.body?.videoUrl ?? '').trim();
   const rawMedia = Array.isArray(req.body?.mediaUrls) ? req.body.mediaUrls.map(String).filter(Boolean) : [];
+  const colors = Array.isArray(req.body?.colors)
+    ? req.body.colors.map((c: unknown) => String(c).trim()).filter(Boolean)
+    : [];
+  const sizes = Array.isArray(req.body?.sizes)
+    ? req.body.sizes.map((s: unknown) => String(s).trim()).filter(Boolean)
+    : [];
+  const specs = Array.isArray(req.body?.specs)
+    ? req.body.specs
+        .map((sp: unknown) => {
+          if (!sp || typeof sp !== 'object') return null;
+          const r = sp as Record<string, unknown>;
+          const label = String(r.label ?? '').trim();
+          const value = String(r.value ?? '').trim();
+          return label && value ? { label, value } : null;
+        })
+        .filter(Boolean)
+    : [];
+  const status = req.body?.status === 'draft' ? 'draft' : 'published';
   const mediaUrlsJson = JSON.stringify(rawMedia);
   const priceCents = Number(req.body?.priceCents);
   const stock = Number(req.body?.stock ?? 1);
@@ -72,9 +98,28 @@ productsRouter.post('/products', requireAuth, requireRole('seller', 'admin'), (r
   const id = `prod-${uuidv4().slice(0, 8)}`;
   const now = Date.now();
   db.prepare(`
-    INSERT INTO products (id, seller_id, seller_name, title, description, category, image_url, video_url, media_urls, price_cents, stock, is_active, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
-  `).run(id, seller.id, seller.username, title, description, category, imageUrl, videoUrl, mediaUrlsJson, priceCents, stock, now);
+    INSERT INTO products (
+      id, seller_id, seller_name, title, description, category, image_url, video_url,
+      media_urls, colors, sizes, specs, status, price_cents, stock, is_active, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+  `).run(
+    id,
+    seller.id,
+    seller.username,
+    title,
+    description,
+    category,
+    imageUrl,
+    videoUrl,
+    mediaUrlsJson,
+    JSON.stringify(colors),
+    JSON.stringify(sizes),
+    JSON.stringify(specs),
+    status,
+    priceCents,
+    stock,
+    now,
+  );
 
   const created = db.prepare('SELECT * FROM products WHERE id = ?').get(id) as Record<string, unknown>;
   emitFeedRefresh();
@@ -99,15 +144,52 @@ productsRouter.patch('/products/:id', requireAuth, requireRole('seller', 'admin'
   const mediaUrls = Array.isArray(req.body?.mediaUrls)
     ? req.body.mediaUrls.map(String).filter(Boolean)
     : existing.mediaUrls;
+  const colors = Array.isArray(req.body?.colors)
+    ? req.body.colors.map((c: unknown) => String(c).trim()).filter(Boolean)
+    : existing.colors;
+  const sizes = Array.isArray(req.body?.sizes)
+    ? req.body.sizes.map((s: unknown) => String(s).trim()).filter(Boolean)
+    : existing.sizes;
+  const specs = Array.isArray(req.body?.specs)
+    ? req.body.specs
+        .map((sp: unknown) => {
+          if (!sp || typeof sp !== 'object') return null;
+          const r = sp as Record<string, unknown>;
+          const label = String(r.label ?? '').trim();
+          const value = String(r.value ?? '').trim();
+          return label && value ? { label, value } : null;
+        })
+        .filter(Boolean)
+    : existing.specs;
+  const status =
+    req.body?.status === 'draft' || req.body?.status === 'published'
+      ? req.body.status
+      : existing.status;
   const priceCents = req.body?.priceCents !== undefined ? Number(req.body.priceCents) : existing.priceCents;
   const stock = req.body?.stock !== undefined ? Number(req.body.stock) : existing.stock;
   const isActive = req.body?.isActive !== undefined ? (req.body.isActive ? 1 : 0) : (existing.isActive ? 1 : 0);
 
   db.prepare(`
     UPDATE products
-    SET title = ?, description = ?, category = ?, image_url = ?, video_url = ?, media_urls = ?, price_cents = ?, stock = ?, is_active = ?
+    SET title = ?, description = ?, category = ?, image_url = ?, video_url = ?, media_urls = ?,
+        colors = ?, sizes = ?, specs = ?, status = ?, price_cents = ?, stock = ?, is_active = ?
     WHERE id = ?
-  `).run(title, description, category, imageUrl, videoUrl, JSON.stringify(mediaUrls), priceCents, stock, isActive, existing.id);
+  `).run(
+    title,
+    description,
+    category,
+    imageUrl,
+    videoUrl,
+    JSON.stringify(mediaUrls),
+    JSON.stringify(colors),
+    JSON.stringify(sizes),
+    JSON.stringify(specs),
+    status,
+    priceCents,
+    stock,
+    isActive,
+    existing.id,
+  );
 
   const updated = db.prepare('SELECT * FROM products WHERE id = ?').get(existing.id) as Record<string, unknown>;
   emitFeedRefresh();
@@ -142,7 +224,7 @@ productsRouter.get('/sellers/:id', (req, res) => {
     : false;
 
   const products = db
-    .prepare('SELECT * FROM products WHERE seller_id = ? AND is_active = 1 ORDER BY created_at DESC')
+    .prepare("SELECT * FROM products WHERE seller_id = ? AND is_active = 1 AND status != 'draft' ORDER BY created_at DESC")
     .all(seller.id)
     .map((r) => mapProductRow(r as Record<string, unknown>));
 
@@ -158,4 +240,113 @@ productsRouter.get('/sellers/:id', (req, res) => {
     products,
     shows,
   });
+});
+
+// Product Q&A (Buyer questions & Seller answers)
+productsRouter.get('/products/:id/questions', (req, res) => {
+  const rows = db
+    .prepare(`
+      SELECT q.*, p.title AS product_title
+      FROM product_questions q
+      LEFT JOIN products p ON p.id = q.product_id
+      WHERE q.product_id = ?
+      ORDER BY q.created_at DESC
+    `)
+    .all(req.params.id) as Array<Record<string, unknown>>;
+  res.json(rows.map(mapQuestionRow));
+});
+
+productsRouter.post('/products/:id/questions', requireAuth, (req: AuthedRequest, res) => {
+  const buyer = req.user!;
+  const prod = db.prepare('SELECT id, seller_id, title FROM products WHERE id = ?').get(String(req.params.id)) as
+    | { id: string; seller_id: string; title: string }
+    | undefined;
+  if (!prod) return res.status(404).json({ error: 'Product not found' });
+
+  const question = String(req.body?.question ?? '').trim().slice(0, 350);
+  if (question.length < 3) {
+    return res.status(400).json({ error: 'Question must be at least 3 characters.' });
+  }
+
+  const id = `q-${uuidv4().slice(0, 8)}`;
+  db.prepare(`
+    INSERT INTO product_questions (id, product_id, seller_id, buyer_id, buyer_name, question, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(id, prod.id, prod.seller_id, buyer.id, buyer.username, question, Date.now());
+
+  pushNotification({
+    userId: prod.seller_id,
+    type: 'message',
+    title: `New question on ${prod.title}`,
+    body: `@${buyer.username}: "${question.slice(0, 80)}"`,
+    link: '/studio',
+  });
+
+  const row = db
+    .prepare(`
+      SELECT q.*, p.title AS product_title
+      FROM product_questions q
+      LEFT JOIN products p ON p.id = q.product_id
+      WHERE q.id = ?
+    `)
+    .get(id) as Record<string, unknown>;
+  res.status(201).json(mapQuestionRow(row));
+});
+
+productsRouter.get('/seller/questions', requireAuth, requireRole('seller', 'admin'), (req: AuthedRequest, res) => {
+  const rows = db
+    .prepare(`
+      SELECT q.*, p.title AS product_title
+      FROM product_questions q
+      LEFT JOIN products p ON p.id = q.product_id
+      WHERE q.seller_id = ?
+      ORDER BY CASE WHEN q.answer IS NULL THEN 0 ELSE 1 END, q.created_at DESC
+    `)
+    .all(req.user!.id) as Array<Record<string, unknown>>;
+  res.json(rows.map(mapQuestionRow));
+});
+
+productsRouter.patch('/questions/:id/answer', requireAuth, requireRole('seller', 'admin'), (req: AuthedRequest, res) => {
+  const qId = String(req.params.id);
+  const qRow = db
+    .prepare(`
+      SELECT q.*, p.title AS product_title
+      FROM product_questions q
+      LEFT JOIN products p ON p.id = q.product_id
+      WHERE q.id = ?
+    `)
+    .get(qId) as Record<string, unknown> | undefined;
+  if (!qRow) return res.status(404).json({ error: 'Question not found' });
+
+  const q = mapQuestionRow(qRow);
+  if (q.sellerId !== req.user!.id && req.user!.role !== 'admin') {
+    return res.status(403).json({ error: 'You can only answer questions on your own products.' });
+  }
+
+  const answer = String(req.body?.answer ?? '').trim().slice(0, 500);
+  if (!answer) return res.status(400).json({ error: 'Answer cannot be empty.' });
+
+  db.prepare('UPDATE product_questions SET answer = ?, answered_at = ? WHERE id = ?').run(
+    answer,
+    Date.now(),
+    q.id,
+  );
+
+  pushNotification({
+    userId: q.buyerId,
+    type: 'message',
+    title: `Seller replied on ${q.productTitle || 'your question'}`,
+    body: answer.slice(0, 90),
+    link: `/products/${q.productId}`,
+  });
+
+  const updated = db
+    .prepare(`
+      SELECT q.*, p.title AS product_title
+      FROM product_questions q
+      LEFT JOIN products p ON p.id = q.product_id
+      WHERE q.id = ?
+    `)
+    .get(q.id) as Record<string, unknown>;
+  res.json(mapQuestionRow(updated));
 });

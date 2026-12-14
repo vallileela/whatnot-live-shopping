@@ -3,6 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
   Bookmark,
+  Flag,
+  HelpCircle,
+  MessageCircle,
   Pause,
   Play,
   ShoppingBag,
@@ -11,7 +14,7 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { api, formatMoney, resolveMediaUrl } from '../lib/api';
-import { Product, User } from '../types';
+import { Product, ProductQuestion, User } from '../types';
 
 interface GalleryEntry {
   type: 'image' | 'video';
@@ -29,6 +32,11 @@ export const ProductDetailPage: React.FC<{
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const [product, setProduct] = useState<Product | null>(null);
+  const [questions, setQuestions] = useState<ProductQuestion[]>([]);
+  const [selectedColor, setSelectedColor] = useState('');
+  const [selectedSize, setSelectedSize] = useState('');
+  const [questionText, setQuestionText] = useState('');
+  const [askingQ, setAskingQ] = useState(false);
   const [qty, setQty] = useState(1);
   const [wishlisted, setWishlisted] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -43,11 +51,16 @@ export const ProductDetailPage: React.FC<{
     setLoading(true);
     setActiveMediaIdx(0);
     setIsPlaying(false);
-    api
-      .getProduct(id)
-      .then((p) => {
+    Promise.all([
+      api.getProduct(id),
+      api.getProductQuestions(id).catch(() => [] as ProductQuestion[]),
+    ])
+      .then(([p, qs]) => {
         setProduct(p);
         setWishlisted(Boolean(p.wishlisted));
+        setSelectedColor(p.colors?.[0] || '');
+        setSelectedSize(p.sizes?.[0] || '');
+        setQuestions(qs);
       })
       .catch(() => setProduct(null))
       .finally(() => setLoading(false));
@@ -97,7 +110,7 @@ export const ProductDetailPage: React.FC<{
   const handleAddToCart = async (goToCart: boolean) => {
     if (!currentUser) return onRequireAuth();
     try {
-      await api.addToCart(product.id, qty);
+      await api.addToCart(product.id, qty, { selectedColor, selectedSize });
       onCartUpdated();
       if (goToCart) navigate('/cart');
       else setMsg('Added to shopping cart!');
@@ -254,9 +267,107 @@ export const ProductDetailPage: React.FC<{
             {product.description}
           </p>
 
-          <Link to={`/sellers/${product.sellerId}`} className="wn-btn" style={{ alignSelf: 'flex-start' }}>
-            Sold by @{product.sellerName} →
-          </Link>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <Link to={`/sellers/${product.sellerId}`} className="wn-btn">
+              Sold by @{product.sellerName} →
+            </Link>
+            {currentUser?.id !== product.sellerId && (
+              <>
+                <button
+                  type="button"
+                  className="wn-btn"
+                  onClick={async () => {
+                    if (!currentUser) return onRequireAuth();
+                    const text = window.prompt(`Send a direct message to @${product.sellerName} about "${product.title}":`);
+                    if (!text?.trim()) return;
+                    await api.sendDirectMessage(product.sellerId, text.trim(), product.id);
+                    setMsg('Direct message sent! Check Activity inbox for replies.');
+                  }}
+                >
+                  <MessageCircle size={13} /> Ask Seller
+                </button>
+                <button
+                  type="button"
+                  className="wn-btn"
+                  style={{ fontSize: '0.72rem', padding: '6px 9px', color: '#6b7280' }}
+                  onClick={async () => {
+                    if (!currentUser) return onRequireAuth();
+                    const reason = window.prompt(`Report "${product.title}" (reason):`);
+                    if (!reason || reason.trim().length < 4) return;
+                    await api.createReport({ targetType: 'product', targetId: product.id, reason: reason.trim() });
+                    setMsg('Report submitted to Trust & Ops.');
+                  }}
+                >
+                  <Flag size={12} /> Report
+                </button>
+              </>
+            )}
+          </div>
+
+          {product.colors && product.colors.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={{ fontSize: '0.76rem', fontWeight: 800 }}>
+                Colour: <span style={{ color: 'var(--brand-accent)' }}>{selectedColor}</span>
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {product.colors.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    className={`cat-chip ${selectedColor === c ? 'active' : ''}`}
+                    onClick={() => setSelectedColor(c)}
+                  >
+                    {c}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {product.sizes && product.sizes.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <span style={{ fontSize: '0.76rem', fontWeight: 800 }}>
+                Size: <span style={{ color: 'var(--brand-accent)' }}>{selectedSize}</span>
+              </span>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {product.sizes.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    className={`cat-chip ${selectedSize === s ? 'active' : ''}`}
+                    onClick={() => setSelectedSize(s)}
+                  >
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {product.specs && product.specs.length > 0 && (
+            <div
+              style={{
+                background: 'var(--surface-light)',
+                border: '1px solid var(--border-light)',
+                borderRadius: 12,
+                padding: 10,
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 5,
+              }}
+            >
+              <div style={{ fontSize: '0.76rem', fontWeight: 800 }}>Product Specifications</div>
+              {product.specs.map((sp, i) => (
+                <div
+                  key={`${sp.label}-${i}`}
+                  style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', borderTop: i > 0 ? '1px solid var(--border-light)' : 'none', paddingTop: i > 0 ? 4 : 0 }}
+                >
+                  <span style={{ color: 'var(--muted-light)' }}>{sp.label}</span>
+                  <strong>{sp.value}</strong>
+                </div>
+              ))}
+            </div>
+          )}
 
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, paddingTop: 4 }}>
             <span style={{ fontSize: '0.82rem', fontWeight: 700 }}>Qty:</span>
@@ -288,6 +399,54 @@ export const ProductDetailPage: React.FC<{
             </button>
           </div>
         </div>
+      </div>
+
+      {/* Product Q&A */}
+      <div className="wn-card-light" style={{ gap: 10 }}>
+        <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <HelpCircle size={15} color="#ff245b" />
+          Customer Questions ({questions.length})
+        </div>
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!currentUser) return onRequireAuth();
+            if (!questionText.trim() || askingQ) return;
+            setAskingQ(true);
+            try {
+              const created = await api.askProductQuestion(product.id, questionText.trim());
+              setQuestions((prev) => [created, ...prev]);
+              setQuestionText('');
+            } finally {
+              setAskingQ(false);
+            }
+          }}
+          style={{ display: 'flex', gap: 6 }}
+        >
+          <input
+            value={questionText}
+            onChange={(e) => setQuestionText(e.target.value)}
+            placeholder="Ask seller about sizing, grading, shipping..."
+            style={{ flex: 1, background: 'var(--surface-light)', border: '1px solid var(--border-light)', borderRadius: 10, padding: '8px 10px', fontSize: '16px' }}
+          />
+          <button type="submit" className="wn-btn wn-btn-dark" disabled={askingQ}>Ask</button>
+        </form>
+        {questions.length === 0 ? (
+          <div style={{ fontSize: '0.78rem', color: 'var(--muted-light)' }}>No questions yet. Ask the seller anything above!</div>
+        ) : (
+          questions.map((q) => (
+            <div key={q.id} style={{ borderTop: '1px solid var(--border-light)', paddingTop: 8, fontSize: '0.8rem' }}>
+              <div><strong>Q (@{q.buyerName}):</strong> {q.question}</div>
+              {q.answer ? (
+                <div style={{ marginTop: 4, color: '#047857' }}>
+                  <strong>Seller Reply:</strong> {q.answer}
+                </div>
+              ) : (
+                <div style={{ marginTop: 2, fontSize: '0.72rem', color: 'var(--muted-light)' }}>Awaiting seller answer...</div>
+              )}
+            </div>
+          ))
+        )}
       </div>
     </div>
   );

@@ -6,6 +6,7 @@ import { getSocket } from './lib/socket';
 import { NotificationItem, User, UserRole } from './types';
 import { Navbar } from './components/Navbar';
 import { BottomTabBar } from './components/BottomTabBar';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { ThumbnailFeedPage } from './pages/ThumbnailFeedPage';
 import { FeedPage } from './pages/FeedPage';
 import { BrowsePage } from './pages/BrowsePage';
@@ -350,9 +351,13 @@ export const App: React.FC = () => {
       return;
     }
     try {
-      const [cart, notifs] = await Promise.all([api.getCart(), api.getNotifications()]);
+      const [cart, notifs, dmRes] = await Promise.all([
+        api.getCart(),
+        api.getNotifications(),
+        api.getDirectMessages().catch(() => ({ messages: [], unreadCount: 0 })),
+      ]);
       setCartCount(cart.reduce((acc, i) => acc + i.quantity, 0));
-      setUnreadNotifications(notifs.filter((n: NotificationItem) => !n.isRead).length);
+      setUnreadNotifications(notifs.filter((n: NotificationItem) => !n.isRead).length + dmRes.unreadCount);
     } catch {
       // ignore background count refresh errors
     }
@@ -402,8 +407,10 @@ export const App: React.FC = () => {
       setUnreadNotifications((n) => n + 1);
     };
     socket.on('notification:new', onNewNotif);
+    socket.on('dm:new', onNewNotif);
     return () => {
       socket.off('notification:new', onNewNotif);
+      socket.off('dm:new', onNewNotif);
     };
   }, [currentUser, refreshCounts, socket]);
 
@@ -464,7 +471,7 @@ export const App: React.FC = () => {
   };
 
   return (
-    <>
+    <ErrorBoundary>
       {showSplash && (
         <div className="shopon-splash" aria-hidden="true">
           <div className="shopon-splash-art-wrap">
@@ -502,7 +509,7 @@ export const App: React.FC = () => {
           />
         </BackNavProvider>
       </BrowserRouter>
-    </>
+    </ErrorBoundary>
   );
 };
 

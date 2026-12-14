@@ -14,7 +14,10 @@ import { productsRouter } from './routes/products.js';
 import { createFeedRouter } from './routes/feed.js';
 import { cartRouter } from './routes/cart.js';
 import { createAdminRouter } from './routes/admin.js';
+import { createSocialRouter } from './routes/social.js';
 import { UPLOADS_DIR, uploadsRouter } from './routes/uploads.js';
+import { createRateLimiter, securityHeaders } from './middleware/rateLimit.js';
+import { db } from './db.js';
 
 const SERVER_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -38,11 +41,31 @@ for (const envPath of [path.join(SERVER_ROOT, '.env'), path.join(SERVER_ROOT, '.
 
 seedIfEmpty();
 
+const allowedOrigins = (process.env.ALLOWED_ORIGINS || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const isAllowedOrigin = (origin: string | undefined, cb: (err: Error | null, allow?: boolean) => void) => {
+  if (!origin) return cb(null, true);
+  if (
+    origin.startsWith('http://localhost') ||
+    origin.startsWith('http://127.0.0.1') ||
+    origin.startsWith('https://localhost') ||
+    origin.startsWith('capacitor://') ||
+    origin.endsWith('.onrender.com') ||
+    allowedOrigins.includes(origin)
+  ) {
+    return cb(null, true);
+  }
+  return cb(null, allowedOrigins.length === 0);
+};
+
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: true,
+    origin: isAllowedOrigin,
     methods: ['GET', 'POST', 'PATCH', 'DELETE'],
     credentials: true,
   },
@@ -51,8 +74,12 @@ const io = new Server(server, {
 const MEDIA_DIR = path.resolve(SERVER_ROOT, 'assets', 'videos');
 fs.mkdirSync(MEDIA_DIR, { recursive: true });
 
-app.use(cors({ origin: true, credentials: true }));
-app.use(express.json());
+app.use(securityHeaders);
+app.use(cors({ origin: isAllowedOrigin, credentials: true }));
+app.use(express.json({ limit: '2mb' }));
+
+const authLimiter = createRateLimiter({ windowMs: 60_000, max: 40, label: 'auth' });
+const uploadLimiter = createRateLimiter({ windowMs: 60_000, max: 30, label: 'uploads' });
 app.use(
   '/uploads',
   express.static(UPLOADS_DIR, {
@@ -71,15 +98,21 @@ app.use(
 const roomContext = initRealtime(io);
 
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, app: 'SHOPON', timestamp: Date.now() });
+  const row = db.prepare('SELECT 1 AS ok').get() as { ok: number } | undefined;
+  res.json({ ok: Boolean(row?.ok), app: 'SHOPON', timestamp: Date.now() });
 });
 
+app.use('/api/auth/login', authLimiter);
+app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/forgot-password', authLimiter);
 app.use('/api/auth', authRouter);
 app.use('/api/shows', createShowsRouter(roomContext));
 app.use('/api/orders', ordersRouter);
 app.use('/api', productsRouter);
 app.use('/api', createFeedRouter(roomContext));
+app.use('/api', createSocialRouter(roomContext));
 app.use('/api', cartRouter);
+app.use('/api/uploads', uploadLimiter);
 app.use('/api', uploadsRouter);
 app.use('/api/admin', createAdminRouter(roomContext));
 

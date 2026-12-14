@@ -50,8 +50,8 @@ ordersRouter.patch('/:id/status', requireAuth, (req: AuthedRequest, res) => {
   }
 
   const nextStatus = String(req.body?.status ?? '') as OrderStatus;
-  if (!['paid', 'packed', 'shipped', 'delivered'].includes(nextStatus)) {
-    return res.status(400).json({ error: 'Invalid status. Use paid, packed, shipped, or delivered.' });
+  if (!['paid', 'processing', 'packed', 'shipped', 'delivered'].includes(nextStatus)) {
+    return res.status(400).json({ error: 'Invalid status. Use processing, packed, shipped, or delivered.' });
   }
 
   const trackingNumber =
@@ -72,6 +72,74 @@ ordersRouter.patch('/:id/status', requireAuth, (req: AuthedRequest, res) => {
     title: `Order ${nextStatus.toUpperCase()}`,
     body: `"${order.listingTitle}" is now ${nextStatus}${trackingNumber ? ` (Tracking: ${trackingNumber})` : ''}.`,
     link: '/orders',
+  });
+
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id) as Record<string, unknown>;
+  res.json(mapOrderRow(updated));
+});
+
+ordersRouter.post('/:id/cancel', requireAuth, (req: AuthedRequest, res) => {
+  const id = String(req.params.id);
+  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  if (!row) return res.status(404).json({ error: 'Order not found' });
+
+  const order = mapOrderRow(row);
+  const isBuyer = order.buyerId === req.user!.id;
+  const isSeller = order.sellerId === req.user!.id;
+  const isAdmin = req.user!.role === 'admin';
+
+  if (!isBuyer && !isSeller && !isAdmin) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  if (order.status === 'cancelled' || order.status === 'refunded') {
+    return res.status(400).json({ error: 'Order has already been cancelled/refunded.' });
+  }
+  if (isBuyer && !isSeller && !isAdmin && (order.status === 'shipped' || order.status === 'delivered')) {
+    return res.status(400).json({ error: 'Orders already shipped cannot be cancelled by buyer; request seller/admin assistance.' });
+  }
+
+  const nextStatus: OrderStatus = isSeller || isAdmin ? 'refunded' : 'cancelled';
+  const reason =
+    String(req.body?.reason ?? '').trim().slice(0, 200) ||
+    (isBuyer ? 'Cancelled by buyer before dispatch' : 'Refunded by seller/admin');
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE orders SET status = ?, refund_reason = ?, updated_at = ? WHERE id = ?').run(
+      nextStatus,
+      reason,
+      Date.now(),
+      order.id,
+    );
+    const refundTotal = order.amountCents + order.shippingCents;
+    db.prepare('UPDATE users SET balance_cents = balance_cents + ? WHERE id = ?').run(refundTotal, order.buyerId);
+    db.prepare('UPDATE users SET balance_cents = MAX(0, balance_cents - ?) WHERE id = ?').run(
+      order.sellerPayoutCents,
+      order.sellerId,
+    );
+    // Restore product stock cleanly when ordered directly from product catalog
+    if (order.showId === 'catalog-checkout') {
+      db.prepare('UPDATE products SET stock = stock + 1 WHERE id = ?').run(order.listingId);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Refund failed' });
+  }
+
+  pushNotification({
+    userId: order.buyerId,
+    type: 'order',
+    title: `Order ${nextStatus.toUpperCase()}`,
+    body: `"${order.listingTitle}" was ${nextStatus}. ${reason}`,
+    link: '/orders',
+  });
+  pushNotification({
+    userId: order.sellerId,
+    type: 'order',
+    title: `Order ${nextStatus.toUpperCase()}`,
+    body: `Order for "${order.listingTitle}" marked ${nextStatus}.`,
+    link: '/studio',
   });
 
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id) as Record<string, unknown>;
@@ -100,6 +168,74 @@ ordersRouter.post('/:id/ship', requireAuth, (req: AuthedRequest, res) => {
     title: 'Order Shipped!',
     body: `"${order.listingTitle}" has shipped (Tracking: ${tracking}).`,
     link: '/orders',
+  });
+
+  const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id) as Record<string, unknown>;
+  res.json(mapOrderRow(updated));
+});
+
+ordersRouter.post('/:id/cancel', requireAuth, (req: AuthedRequest, res) => {
+  const id = String(req.params.id);
+  const row = db.prepare('SELECT * FROM orders WHERE id = ?').get(id) as Record<string, unknown> | undefined;
+  if (!row) return res.status(404).json({ error: 'Order not found' });
+
+  const order = mapOrderRow(row);
+  const isBuyer = order.buyerId === req.user!.id;
+  const isSeller = order.sellerId === req.user!.id;
+  const isAdmin = req.user!.role === 'admin';
+
+  if (!isBuyer && !isSeller && !isAdmin) {
+    return res.status(403).json({ error: 'Forbidden' });
+  }
+  if (order.status === 'cancelled' || order.status === 'refunded') {
+    return res.status(400).json({ error: 'Order has already been cancelled/refunded.' });
+  }
+  if (isBuyer && !isSeller && !isAdmin && (order.status === 'shipped' || order.status === 'delivered')) {
+    return res.status(400).json({ error: 'Orders already shipped cannot be cancelled by buyer; request seller/admin assistance.' });
+  }
+
+  const nextStatus: OrderStatus = isSeller || isAdmin ? 'refunded' : 'cancelled';
+  const reason =
+    String(req.body?.reason ?? '').trim().slice(0, 200) ||
+    (isBuyer ? 'Cancelled by buyer before dispatch' : 'Refunded by seller/admin');
+
+  db.exec('BEGIN');
+  try {
+    db.prepare('UPDATE orders SET status = ?, refund_reason = ?, updated_at = ? WHERE id = ?').run(
+      nextStatus,
+      reason,
+      Date.now(),
+      order.id,
+    );
+    const refundTotal = order.amountCents + order.shippingCents;
+    db.prepare('UPDATE users SET balance_cents = balance_cents + ? WHERE id = ?').run(refundTotal, order.buyerId);
+    db.prepare('UPDATE users SET balance_cents = MAX(0, balance_cents - ?) WHERE id = ?').run(
+      order.sellerPayoutCents,
+      order.sellerId,
+    );
+    // Restore product stock cleanly when ordered directly from product catalog
+    if (order.showId === 'catalog-checkout') {
+      db.prepare('UPDATE products SET stock = stock + 1 WHERE id = ?').run(order.listingId);
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    return res.status(500).json({ error: err instanceof Error ? err.message : 'Refund failed' });
+  }
+
+  pushNotification({
+    userId: order.buyerId,
+    type: 'order',
+    title: `Order ${nextStatus.toUpperCase()}`,
+    body: `"${order.listingTitle}" was ${nextStatus}. ${reason}`,
+    link: '/orders',
+  });
+  pushNotification({
+    userId: order.sellerId,
+    type: 'order',
+    title: `Order ${nextStatus.toUpperCase()}`,
+    body: `Order for "${order.listingTitle}" marked ${nextStatus}.`,
+    link: '/studio',
   });
 
   const updated = db.prepare('SELECT * FROM orders WHERE id = ?').get(order.id) as Record<string, unknown>;

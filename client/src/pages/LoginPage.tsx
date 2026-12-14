@@ -12,7 +12,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { getApiBaseUrl, setCustomApiBaseUrl } from '../lib/api';
+import { api, getApiBaseUrl, setCustomApiBaseUrl } from '../lib/api';
 import { useBackOverlay } from '../lib/backNav';
 import { User, UserRole } from '../types';
 
@@ -38,7 +38,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const fromPath = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname;
 
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [step, setStep] = useState<'options' | 'email'>('options');
+  const [step, setStep] = useState<'options' | 'email' | 'forgot'>('options');
   const [identifier, setIdentifier] = useState('');
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
@@ -46,6 +46,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [displayName, setDisplayName] = useState('');
   const [role, setRole] = useState<UserRole>('buyer');
   const [error, setError] = useState<string | null>(null);
+  const [resetMsg, setResetMsg] = useState<string | null>(null);
+  const [resetCode, setResetCode] = useState('');
+  const [resetNewPw, setResetNewPw] = useState('');
+  const [resetRequested, setResetRequested] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   const [showServerConfig, setShowServerConfig] = useState(false);
@@ -175,6 +179,131 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               Explore Live Drops
             </button>
           </div>
+        ) : step === 'forgot' ? (
+          <div className="shopon-auth-card">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setStep('email');
+                  setError(null);
+                  setResetMsg(null);
+                }}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: '4px 0',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontWeight: 800,
+                  fontSize: '0.8rem',
+                  color: '#374151',
+                  cursor: 'pointer',
+                }}
+              >
+                <ArrowLeft size={15} />
+                Back to Sign In
+              </button>
+              <span className="shopon-auth-chip pink">Password Recovery</span>
+            </div>
+
+            {!resetRequested ? (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setError(null);
+                  setSubmitting(true);
+                  try {
+                    const res = await api.forgotPassword(identifier.trim());
+                    setResetMsg(
+                      res.sandboxResetCode
+                        ? `${res.message} Sandbox code: ${res.sandboxResetCode}`
+                        : res.message,
+                    );
+                    setResetRequested(true);
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Unable to request code');
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+              >
+                <div className="wn-field">
+                  <label htmlFor="forgot-identifier">Email or Username</label>
+                  <input
+                    id="forgot-identifier"
+                    type="text"
+                    value={identifier}
+                    onChange={(e) => setIdentifier(e.target.value)}
+                    placeholder="Enter your account email or username"
+                    required
+                  />
+                </div>
+                {error && <div role="alert" style={{ color: '#be123c', fontSize: '0.78rem', fontWeight: 700 }}>{error}</div>}
+                <button type="submit" className="shopon-pill-btn dark" disabled={submitting}>
+                  {submitting ? 'Sending...' : 'Request Reset Code'}
+                </button>
+              </form>
+            ) : (
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setError(null);
+                  setSubmitting(true);
+                  try {
+                    const res = await api.resetPassword(identifier.trim(), resetCode.trim(), resetNewPw);
+                    setError(null);
+                    setResetMsg(res.message);
+                    setResetRequested(false);
+                    setResetCode('');
+                    setResetNewPw('');
+                    setStep('email');
+                    setMode('login');
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : 'Password reset failed');
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: 10 }}
+              >
+                {resetMsg && (
+                  <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', fontSize: '0.76rem', fontWeight: 700, borderRadius: 10, padding: '8px 10px' }}>
+                    {resetMsg}
+                  </div>
+                )}
+                <div className="wn-field">
+                  <label htmlFor="reset-code">6-Digit Code</label>
+                  <input
+                    id="reset-code"
+                    type="text"
+                    value={resetCode}
+                    onChange={(e) => setResetCode(e.target.value)}
+                    placeholder="Enter 6-digit code"
+                    required
+                  />
+                </div>
+                <div className="wn-field">
+                  <label htmlFor="reset-new-pw">New Password (min 6)</label>
+                  <input
+                    id="reset-new-pw"
+                    type="password"
+                    value={resetNewPw}
+                    onChange={(e) => setResetNewPw(e.target.value)}
+                    placeholder="New password"
+                    minLength={6}
+                    required
+                  />
+                </div>
+                {error && <div role="alert" style={{ color: '#be123c', fontSize: '0.78rem', fontWeight: 700 }}>{error}</div>}
+                <button type="submit" className="shopon-pill-btn brand" disabled={submitting}>
+                  {submitting ? 'Resetting...' : 'Set New Password'}
+                </button>
+              </form>
+            )}
+          </div>
         ) : (
           <div className="shopon-auth-card">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -211,6 +340,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
               </span>
             </div>
 
+            {resetMsg && mode === 'login' && (
+              <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', color: '#047857', fontSize: '0.76rem', fontWeight: 700, borderRadius: 10, padding: '8px 10px' }}>
+                {resetMsg}
+              </div>
+            )}
+
             <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 11 }}>
               {mode === 'login' ? (
                 <>
@@ -237,6 +372,28 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       placeholder="Enter your password"
                       required
                     />
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setResetMsg(null);
+                        setResetRequested(false);
+                        setStep('forgot');
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 'none',
+                        padding: 0,
+                        fontSize: '0.76rem',
+                        fontWeight: 700,
+                        color: 'var(--brand-accent)',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      Forgot password?
+                    </button>
                   </div>
                 </>
               ) : (

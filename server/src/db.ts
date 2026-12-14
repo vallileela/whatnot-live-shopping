@@ -5,13 +5,19 @@ import path from 'node:path';
 import {
   BidRecord,
   ChatMessage,
+  DirectMessage,
   FeedComment,
   Listing,
+  ModerationReport,
   NotificationItem,
   Order,
   PaymentIntent,
   Product,
+  ProductQuestion,
+  ProductSpec,
+  ShippingAddress,
   Show,
+  SuspiciousEvent,
   User,
 } from './types.js';
 
@@ -203,20 +209,94 @@ db.exec(`
     is_read INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS addresses (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    label TEXT NOT NULL DEFAULT 'Home',
+    full_name TEXT NOT NULL,
+    phone TEXT NOT NULL DEFAULT '',
+    line1 TEXT NOT NULL,
+    city TEXT NOT NULL,
+    state TEXT NOT NULL,
+    postal_code TEXT NOT NULL,
+    country TEXT NOT NULL DEFAULT 'US',
+    is_default INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS direct_messages (
+    id TEXT PRIMARY KEY,
+    sender_id TEXT NOT NULL,
+    receiver_id TEXT NOT NULL,
+    product_id TEXT,
+    text TEXT NOT NULL,
+    is_read INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS product_questions (
+    id TEXT PRIMARY KEY,
+    product_id TEXT NOT NULL,
+    seller_id TEXT NOT NULL,
+    buyer_id TEXT NOT NULL,
+    buyer_name TEXT NOT NULL,
+    question TEXT NOT NULL,
+    answer TEXT,
+    answered_at INTEGER,
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS reports (
+    id TEXT PRIMARY KEY,
+    reporter_id TEXT NOT NULL,
+    reporter_name TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',
+    admin_notes TEXT NOT NULL DEFAULT '',
+    created_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS suspicious_events (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    username TEXT NOT NULL DEFAULT 'anonymous',
+    event_type TEXT NOT NULL,
+    severity TEXT NOT NULL DEFAULT 'low',
+    details TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
 `);
 
 // Safe incremental migrations for existing databases
 ensureColumn('users', 'email', 'TEXT');
 ensureColumn('users', 'password_hash', 'TEXT');
 ensureColumn('users', 'bio', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'store_name', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'store_location', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('users', 'shipping_policy', "TEXT NOT NULL DEFAULT 'Ships within 1-2 business days via tracked courier.'");
+ensureColumn('users', 'reset_code', 'TEXT');
+ensureColumn('users', 'reset_expires_at', 'INTEGER');
 ensureColumn('users', 'is_banned', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('users', 'created_at', 'INTEGER NOT NULL DEFAULT 0');
 ensureColumn('shows', 'video_url', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('products', 'media_urls', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('products', 'colors', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('products', 'sizes', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('products', 'specs', "TEXT NOT NULL DEFAULT '[]'");
+ensureColumn('products', 'status', "TEXT NOT NULL DEFAULT 'published'");
 ensureColumn('listings', 'product_id', 'TEXT');
+ensureColumn('cart_items', 'selected_color', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('cart_items', 'selected_size', "TEXT NOT NULL DEFAULT ''");
 ensureColumn('orders', 'tracking_number', 'TEXT');
 ensureColumn('orders', 'payment_intent_id', 'TEXT');
+ensureColumn('orders', 'shipping_address', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('orders', 'selected_variant', "TEXT NOT NULL DEFAULT ''");
+ensureColumn('orders', 'refund_reason', 'TEXT');
 ensureColumn('orders', 'updated_at', 'INTEGER NOT NULL DEFAULT 0');
+ensureColumn('chat_messages', 'is_question', 'INTEGER NOT NULL DEFAULT 0');
 
 export function seedIfEmpty(): void {
   const now = Date.now();
@@ -229,7 +309,11 @@ export function seedIfEmpty(): void {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
     `);
 
-    const seedUsers: Array<Omit<User, 'isBanned' | 'createdAt'> & { passwordHash: string }> = [
+    const seedUsers: Array<
+      Omit<User, 'isBanned' | 'createdAt' | 'storeName' | 'storeLocation' | 'shippingPolicy'> & {
+        passwordHash: string;
+      }
+    > = [
       {
         id: 'user-seller-1',
         username: 'cardvault_live',
@@ -468,6 +552,53 @@ export function seedIfEmpty(): void {
       "UPDATE products SET video_url = ? WHERE id = ? AND (video_url = '' OR video_url LIKE '/media/demo-%' OR video_url LIKE '%commondatastorage%')",
     ).run(`/media/${pid}.mp4`, pid);
   }
+
+  // Enrich seeded stores and catalog metadata once where empty
+  db.prepare(
+    "UPDATE users SET store_name = display_name, store_location = CASE WHEN id = 'user-seller-2' THEN 'New York, NY' ELSE 'Austin, TX' END WHERE role = 'seller' AND store_name = ''",
+  ).run();
+
+  const variantDefaults: Array<[string, string, string, string]> = [
+    ['prod-4', '["Varsity Red","Black Toe"]', '["US 9.5","US 10","US 10.5","US 11"]', '[{"label":"Condition","value":"Deadstock OG Box"},{"label":"Authenticity","value":"Multi-point Verified"}]'],
+    ['prod-5', '["Black / White","Grey Fog"]', '["US 8.5","US 9","US 9.5","US 10"]', '[{"label":"Condition","value":"Brand New in Box"},{"label":"Dispatch","value":"Next Business Day"}]'],
+    ['prod-6', '["Washed Charcoal","Faded Black"]', '["M","L","XL"]', '[{"label":"Era","value":"1997 Single-Stitch"},{"label":"Material","value":"100% Combed Cotton"}]'],
+    ['prod-7', '["Midnight Black","Silver"]', '["One Size"]', '[{"label":"Battery","value":"Up to 30 Hours ANC"},{"label":"Connectivity","value":"Bluetooth 5.2 + USB-C"}]'],
+    ['prod-8', '["Brushed Steel","Matte Black"]', '["40mm"]', '[{"label":"Crystal","value":"Scratch-Resistant Sapphire"},{"label":"Water Resistance","value":"5 ATM"}]'],
+    ['prod-9', '["Graphite","Frost White"]', '["75% Layout"]', '[{"label":"Switches","value":"Hot-Swap Tactile"},{"label":"Chassis","value":"CNC Aluminum"}]'],
+    ['prod-10', '["Heather Cream","Obsidian","Forest Green"]', '["S","M","L","XL"]', '[{"label":"Fabric","value":"480gsm French Terry"},{"label":"Fit","value":"Boxy Drop-Shoulder"}]'],
+    ['prod-16', '["Military Black"]', '["US 9.5","US 10","US 11"]', '[{"label":"Condition","value":"Deadstock Verified"},{"label":"Year","value":"2022 Release"}]'],
+    ['prod-23', '["Stonewash Indigo","Washed Black"]', '["30x30","32x32","34x32"]', '[{"label":"Denim Weight","value":"14oz Selvedge"},{"label":"Fit","value":"Relaxed Baggy"}]'],
+  ];
+  for (const [pid, colors, sizes, specs] of variantDefaults) {
+    db.prepare(
+      "UPDATE products SET colors = ?, sizes = ?, specs = ? WHERE id = ? AND (colors = '[]' OR specs = '[]')",
+    ).run(colors, sizes, specs, pid);
+  }
+  db.prepare(
+    `INSERT OR IGNORE INTO addresses (id, user_id, label, full_name, phone, line1, city, state, postal_code, country, is_default, created_at)
+     VALUES ('addr-seed-buyer1', 'user-buyer-1', 'Home', 'Alex Chen', '+1 555-0142', '742 Evergreen Terrace', 'Austin', 'TX', '78701', 'US', 1, ?)`,
+  ).run(now);
+}
+
+export function recordSuspiciousEvent(params: {
+  userId?: string | null;
+  username?: string;
+  eventType: string;
+  severity: 'low' | 'medium' | 'high';
+  details: string;
+}): void {
+  db.prepare(`
+    INSERT INTO suspicious_events (id, user_id, username, event_type, severity, details, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    crypto.randomUUID(),
+    params.userId ?? null,
+    params.username ?? 'anonymous',
+    params.eventType,
+    params.severity,
+    params.details,
+    Date.now(),
+  );
 }
 
 export function mapUserRow(row: Record<string, unknown>): User {
@@ -478,6 +609,11 @@ export function mapUserRow(row: Record<string, unknown>): User {
     displayName: String(row.display_name),
     avatarColor: String(row.avatar_color),
     bio: String(row.bio || ''),
+    storeName: String(row.store_name || row.display_name || ''),
+    storeLocation: String(row.store_location || ''),
+    shippingPolicy: String(
+      row.shipping_policy || 'Ships within 1-2 business days via tracked courier.',
+    ),
     balanceCents: Number(row.balance_cents),
     role: row.role as User['role'],
     isBanned: Boolean(row.is_banned),
@@ -502,16 +638,28 @@ export function mapShowRow(row: Record<string, unknown>, viewerCount = 0): Show 
   };
 }
 
-export function mapProductRow(row: Record<string, unknown>): Product {
-  let mediaUrls: string[] = [];
-  if (typeof row.media_urls === 'string' && row.media_urls.trim()) {
-    try {
-      const parsed = JSON.parse(row.media_urls);
-      if (Array.isArray(parsed)) mediaUrls = parsed.map(String).filter(Boolean);
-    } catch {
-      mediaUrls = [];
-    }
+function safeJsonArray<T>(raw: unknown, mapFn: (v: unknown) => T | null): T[] {
+  if (typeof raw !== 'string' || !raw.trim()) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.map(mapFn).filter((x): x is T => x !== null);
+  } catch {
+    return [];
   }
+}
+
+export function mapProductRow(row: Record<string, unknown>): Product {
+  const mediaUrls = safeJsonArray<string>(row.media_urls, (v) => (String(v).trim() ? String(v) : null));
+  const colors = safeJsonArray<string>(row.colors, (v) => (String(v).trim() ? String(v).trim() : null));
+  const sizes = safeJsonArray<string>(row.sizes, (v) => (String(v).trim() ? String(v).trim() : null));
+  const specs = safeJsonArray<ProductSpec>(row.specs, (v) => {
+    if (!v || typeof v !== 'object') return null;
+    const rec = v as Record<string, unknown>;
+    const label = String(rec.label ?? '').trim();
+    const value = String(rec.value ?? '').trim();
+    return label && value ? { label, value } : null;
+  });
   return {
     id: String(row.id),
     sellerId: String(row.seller_id),
@@ -522,6 +670,10 @@ export function mapProductRow(row: Record<string, unknown>): Product {
     imageUrl: String(row.image_url),
     videoUrl: String(row.video_url || ''),
     mediaUrls,
+    colors,
+    sizes,
+    specs,
+    status: row.status === 'draft' ? 'draft' : 'published',
     priceCents: Number(row.price_cents),
     stock: Number(row.stock),
     isActive: Boolean(row.is_active),
@@ -581,6 +733,9 @@ export function mapOrderRow(row: Record<string, unknown>): Order {
     status: row.status as Order['status'],
     trackingNumber: row.tracking_number ? String(row.tracking_number) : null,
     paymentIntentId: row.payment_intent_id ? String(row.payment_intent_id) : null,
+    shippingAddress: String(row.shipping_address || ''),
+    selectedVariant: String(row.selected_variant || ''),
+    refundReason: row.refund_reason ? String(row.refund_reason) : null,
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at || row.created_at),
   };
@@ -594,6 +749,7 @@ export function mapChatRow(row: Record<string, unknown>): ChatMessage {
     username: String(row.username),
     roleBadge: row.role_badge as ChatMessage['roleBadge'],
     text: String(row.text),
+    isQuestion: Boolean(row.is_question),
     createdAt: Number(row.created_at),
   };
 }
@@ -629,6 +785,80 @@ export function mapNotificationRow(row: Record<string, unknown>): NotificationIt
     title: String(row.title),
     body: String(row.body),
     link: String(row.link),
+    isRead: Boolean(row.is_read),
+    createdAt: Number(row.created_at),
+  };
+}
+
+export function mapAddressRow(row: Record<string, unknown>): ShippingAddress {
+  return {
+    id: String(row.id),
+    userId: String(row.user_id),
+    label: String(row.label),
+    fullName: String(row.full_name),
+    phone: String(row.phone || ''),
+    line1: String(row.line1),
+    city: String(row.city),
+    state: String(row.state),
+    postalCode: String(row.postal_code),
+    country: String(row.country || 'US'),
+    isDefault: Boolean(row.is_default),
+    createdAt: Number(row.created_at),
+  };
+}
+
+export function mapQuestionRow(row: Record<string, unknown>): ProductQuestion {
+  return {
+    id: String(row.id),
+    productId: String(row.product_id),
+    productTitle: String(row.product_title || ''),
+    sellerId: String(row.seller_id),
+    buyerId: String(row.buyer_id),
+    buyerName: String(row.buyer_name),
+    question: String(row.question),
+    answer: row.answer ? String(row.answer) : null,
+    answeredAt: row.answered_at ? Number(row.answered_at) : null,
+    createdAt: Number(row.created_at),
+  };
+}
+
+export function mapReportRow(row: Record<string, unknown>): ModerationReport {
+  return {
+    id: String(row.id),
+    reporterId: String(row.reporter_id),
+    reporterName: String(row.reporter_name),
+    targetType: row.target_type as ModerationReport['targetType'],
+    targetId: String(row.target_id),
+    reason: String(row.reason),
+    status: row.status as ModerationReport['status'],
+    adminNotes: String(row.admin_notes || ''),
+    createdAt: Number(row.created_at),
+  };
+}
+
+export function mapSuspiciousRow(row: Record<string, unknown>): SuspiciousEvent {
+  return {
+    id: String(row.id),
+    userId: row.user_id ? String(row.user_id) : null,
+    username: String(row.username || 'anonymous'),
+    eventType: String(row.event_type),
+    severity: row.severity as SuspiciousEvent['severity'],
+    details: String(row.details),
+    createdAt: Number(row.created_at),
+  };
+}
+
+export function mapDirectMessageRow(row: Record<string, unknown>): DirectMessage {
+  return {
+    id: String(row.id),
+    senderId: String(row.sender_id),
+    senderUsername: String(row.sender_username || ''),
+    senderName: String(row.sender_name || ''),
+    receiverId: String(row.receiver_id),
+    receiverUsername: String(row.receiver_username || ''),
+    productId: row.product_id ? String(row.product_id) : null,
+    productTitle: row.product_title ? String(row.product_title) : null,
+    text: String(row.text),
     isRead: Boolean(row.is_read),
     createdAt: Number(row.created_at),
   };

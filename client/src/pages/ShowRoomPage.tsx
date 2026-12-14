@@ -80,6 +80,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
   const [muted, setMuted] = useState(false);
   const [following, setFollowing] = useState(false);
   const [chatText, setChatText] = useState('');
+  const [askQuestion, setAskQuestion] = useState(false);
   const [sendingChat, setSendingChat] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
   const [showStore, setShowStore] = useState(false);
@@ -346,7 +347,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
     setSendingChat(true);
     socket.emit(
       'chat:send',
-      { showId: show.id, userId: currentUser.id, text: trimmed },
+      { showId: show.id, userId: currentUser.id, text: trimmed, isQuestion: askQuestion },
       (res?: { ok: boolean; error?: string; message?: ChatMessage }) => {
         setSendingChat(false);
         if (res && !res.ok) {
@@ -354,6 +355,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
           return;
         }
         setChatText('');
+        setAskQuestion(false);
         if (res?.message) {
           setMessages((prev) =>
             prev.some((m) => m.id === res.message!.id) ? prev : [...prev.slice(-120), res.message!],
@@ -706,6 +708,20 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
                               HOST
                             </span>
                           )}
+                          {m.isQuestion && (
+                            <span
+                              style={{
+                                background: '#ffe600',
+                                color: '#141418',
+                                fontSize: '0.58rem',
+                                fontWeight: 900,
+                                padding: '1px 5px',
+                                borderRadius: 4,
+                              }}
+                            >
+                              QUESTION
+                            </span>
+                          )}
                           <strong style={{ color: isMine ? '#ffe600' : '#e2e8f0', fontSize: '0.73rem' }}>
                             @{m.username}
                           </strong>
@@ -725,10 +741,36 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
           </div>
 
           <form className="chat-input-pill" onSubmit={handleSendChat}>
+            {!isHost && (
+              <button
+                type="button"
+                onClick={() => setAskQuestion((q) => !q)}
+                title="Tag as a Question for Host"
+                style={{
+                  border: 'none',
+                  borderRadius: 999,
+                  padding: '3px 7px',
+                  fontSize: '0.68rem',
+                  fontWeight: 900,
+                  cursor: 'pointer',
+                  background: askQuestion ? '#ffe600' : 'rgba(255,255,255,0.14)',
+                  color: askQuestion ? '#141418' : '#e2e8f0',
+                  flexShrink: 0,
+                }}
+              >
+                ?
+              </button>
+            )}
             <input
               value={chatText}
               onChange={(e) => setChatText(e.target.value)}
-              placeholder={currentUser ? 'Message seller or buyers...' : 'Sign in to chat'}
+              placeholder={
+                !currentUser
+                  ? 'Sign in to chat'
+                  : askQuestion
+                  ? `Ask @${show.sellerName} a question...`
+                  : 'Message seller or buyers...'
+              }
               maxLength={400}
               aria-label="Live chat message"
             />

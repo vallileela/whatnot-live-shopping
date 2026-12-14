@@ -3,18 +3,24 @@ import {
   AdminStats,
   BidRecord,
   CartItem,
+  DirectMessage,
   FeedComment,
   FeedItem,
   Listing,
+  ModerationReport,
   NotificationItem,
   Order,
   OrderStatus,
   PaymentIntent,
   Product,
+  ProductQuestion,
+  ProductSpec,
   PublicAuctionState,
   SellerProfileResponse,
+  ShippingAddress,
   Show,
   ShowDetail,
+  SuspiciousEvent,
   User,
   UserRole,
   VideoSessionToken,
@@ -89,8 +95,24 @@ export const api = {
   getUsers: () => request<User[]>('/api/auth/users'),
   getUser: (id: string) => request<User>(`/api/auth/users/${id}`),
   getMe: () => request<User>('/api/auth/me'),
-  updateMe: (payload: { displayName?: string; bio?: string }) =>
+  updateMe: (payload: {
+    displayName?: string;
+    bio?: string;
+    storeName?: string;
+    storeLocation?: string;
+    shippingPolicy?: string;
+  }) =>
     request<User>('/api/auth/me', { method: 'PATCH', body: JSON.stringify(payload) }),
+  forgotPassword: (identifier: string) =>
+    request<{ ok: boolean; message: string; sandboxResetCode?: string }>('/api/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ identifier }),
+    }),
+  resetPassword: (identifier: string, code: string, newPassword: string) =>
+    request<{ ok: boolean; message: string }>('/api/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ identifier, code, newPassword }),
+    }),
   register: (payload: {
     username: string;
     email: string;
@@ -144,15 +166,29 @@ export const api = {
   readAllNotifications: () => request<{ ok: boolean }>('/api/notifications/read-all', { method: 'POST' }),
 
   // Products Catalog
-  getProducts: (opts?: { category?: string; sellerId?: string; q?: string }) => {
+  getProducts: (opts?: { category?: string; sellerId?: string; q?: string; includeDrafts?: boolean }) => {
     const params = new URLSearchParams();
     if (opts?.category) params.set('category', opts.category);
     if (opts?.sellerId) params.set('sellerId', opts.sellerId);
     if (opts?.q) params.set('q', opts.q);
+    if (opts?.includeDrafts) params.set('includeDrafts', 'true');
     const qs = params.toString();
     return request<Product[]>(`/api/products${qs ? `?${qs}` : ''}`);
   },
   getProduct: (id: string) => request<Product>(`/api/products/${id}`),
+  getProductQuestions: (productId: string) =>
+    request<ProductQuestion[]>(`/api/products/${productId}/questions`),
+  askProductQuestion: (productId: string, question: string) =>
+    request<ProductQuestion>(`/api/products/${productId}/questions`, {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    }),
+  getSellerQuestions: () => request<ProductQuestion[]>('/api/seller/questions'),
+  answerProductQuestion: (questionId: string, answer: string) =>
+    request<ProductQuestion>(`/api/questions/${questionId}/answer`, {
+      method: 'PATCH',
+      body: JSON.stringify({ answer }),
+    }),
   createProduct: (payload: {
     title: string;
     description: string;
@@ -160,6 +196,10 @@ export const api = {
     imageUrl?: string;
     videoUrl?: string;
     mediaUrls?: string[];
+    colors?: string[];
+    sizes?: string[];
+    specs?: ProductSpec[];
+    status?: 'published' | 'draft';
     priceCents: number;
     stock: number;
   }) =>
@@ -256,10 +296,33 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
-  // Cart & Checkout
+  // Cart, Addresses & Checkout
+  getAddresses: () => request<ShippingAddress[]>('/api/addresses'),
+  createAddress: (payload: {
+    label?: string;
+    fullName: string;
+    phone?: string;
+    line1: string;
+    city: string;
+    state?: string;
+    postalCode: string;
+    country?: string;
+    isDefault?: boolean;
+  }) => request<ShippingAddress>('/api/addresses', { method: 'POST', body: JSON.stringify(payload) }),
+  setDefaultAddress: (id: string) =>
+    request<{ ok: boolean }>(`/api/addresses/${id}/default`, { method: 'PATCH' }),
+  deleteAddress: (id: string) => request<{ ok: boolean }>(`/api/addresses/${id}`, { method: 'DELETE' }),
   getCart: () => request<CartItem[]>('/api/cart'),
-  addToCart: (productId: string, quantity = 1) =>
-    request<CartItem[]>('/api/cart', { method: 'POST', body: JSON.stringify({ productId, quantity }) }),
+  addToCart: (productId: string, quantity = 1, variant?: { selectedColor?: string; selectedSize?: string }) =>
+    request<CartItem[]>('/api/cart', {
+      method: 'POST',
+      body: JSON.stringify({
+        productId,
+        quantity,
+        selectedColor: variant?.selectedColor || '',
+        selectedSize: variant?.selectedSize || '',
+      }),
+    }),
   updateCartItem: (itemId: string, quantity: number) =>
     request<CartItem[]>(`/api/cart/${itemId}`, { method: 'PATCH', body: JSON.stringify({ quantity }) }),
   removeCartItem: (itemId: string) =>
@@ -269,10 +332,19 @@ export const api = {
       '/api/checkout/intent',
       { method: 'POST', body: JSON.stringify({ methodLabel }) },
     ),
-  confirmCheckout: (paymentIntentId: string, simulateFailure = false) =>
+  confirmCheckout: (
+    paymentIntentId: string,
+    simulateFailure = false,
+    shipping?: { addressId?: string; shippingAddress?: string },
+  ) =>
     request<{ confirmed: boolean; paymentIntentId: string; orders: Order[] }>('/api/checkout/confirm', {
       method: 'POST',
-      body: JSON.stringify({ paymentIntentId, simulateFailure }),
+      body: JSON.stringify({
+        paymentIntentId,
+        simulateFailure,
+        addressId: shipping?.addressId,
+        shippingAddress: shipping?.shippingAddress,
+      }),
     }),
 
   // Orders
@@ -287,6 +359,30 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ status, trackingNumber }),
     }),
+  cancelOrder: (orderId: string, reason?: string) =>
+    request<Order>(`/api/orders/${orderId}/cancel`, {
+      method: 'POST',
+      body: JSON.stringify({ reason }),
+    }),
+
+  // Direct Buyer-Seller Messaging & Safety Reports
+  getDirectMessages: () =>
+    request<{ messages: DirectMessage[]; unreadCount: number }>('/api/messages'),
+  sendDirectMessage: (receiverId: string, text: string, productId?: string) =>
+    request<DirectMessage>('/api/messages', {
+      method: 'POST',
+      body: JSON.stringify({ receiverId, text, productId }),
+    }),
+  markDirectMessagesRead: (peerId?: string) =>
+    request<{ ok: boolean }>('/api/messages/read', {
+      method: 'POST',
+      body: JSON.stringify({ peerId }),
+    }),
+  createReport: (payload: { targetType: 'product' | 'seller' | 'show' | 'user'; targetId: string; reason: string }) =>
+    request<ModerationReport>('/api/reports', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Admin
   adminGetStats: () => request<AdminStats>('/api/admin/stats'),
@@ -300,4 +396,11 @@ export const api = {
   adminGetOrders: () => request<Order[]>('/api/admin/orders'),
   adminGetAuctions: () =>
     request<{ active: PublicAuctionState[]; recentBids: BidRecord[] }>('/api/admin/auctions'),
+  adminGetReports: () => request<ModerationReport[]>('/api/admin/reports'),
+  adminResolveReport: (id: string, status: 'open' | 'resolved' | 'dismissed', adminNotes?: string) =>
+    request<ModerationReport>(`/api/admin/reports/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status, adminNotes }),
+    }),
+  adminGetSuspicious: () => request<SuspiciousEvent[]>('/api/admin/suspicious'),
 };

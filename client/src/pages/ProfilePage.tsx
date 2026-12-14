@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bookmark, LogOut, Package, PlusCircle, Server, Shield, ShoppingBag, Store, Wallet } from 'lucide-react';
+import { Bookmark, LogOut, MapPin, Package, PlusCircle, Server, Shield, ShoppingBag, Store, Trash2, Wallet } from 'lucide-react';
 import { api, formatMoney, getApiBaseUrl, setCustomApiBaseUrl } from '../lib/api';
-import { Product, User } from '../types';
+import { Product, ShippingAddress, User } from '../types';
 
 interface ProfilePageProps {
   currentUser: User | null;
@@ -18,8 +18,19 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   onUserUpdated,
 }) => {
   const [wishlist, setWishlist] = useState<Product[]>([]);
+  const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
   const [displayName, setDisplayName] = useState(currentUser?.displayName || '');
   const [bio, setBio] = useState(currentUser?.bio || '');
+  const [storeName, setStoreName] = useState(currentUser?.storeName || '');
+  const [storeLocation, setStoreLocation] = useState(currentUser?.storeLocation || '');
+  const [shippingPolicy, setShippingPolicy] = useState(currentUser?.shippingPolicy || '');
+  const [addrLabel, setAddrLabel] = useState('Home');
+  const [addrName, setAddrName] = useState('');
+  const [addrPhone, setAddrPhone] = useState('');
+  const [addrLine1, setAddrLine1] = useState('');
+  const [addrCity, setAddrCity] = useState('');
+  const [addrState, setAddrState] = useState('');
+  const [addrPostal, setAddrPostal] = useState('');
   const [apiUrl, setApiUrl] = useState(getApiBaseUrl());
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -28,10 +39,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
   useEffect(() => {
     setDisplayName(currentUser?.displayName || '');
     setBio(currentUser?.bio || '');
+    setStoreName(currentUser?.storeName || currentUser?.displayName || '');
+    setStoreLocation(currentUser?.storeLocation || '');
+    setShippingPolicy(currentUser?.shippingPolicy || '');
+    setAddrName(currentUser?.displayName || '');
     if (currentUser) {
       api.getWishlist().then(setWishlist).catch(() => {});
+      api.getAddresses().then(setAddresses).catch(() => {});
     } else {
       setWishlist([]);
+      setAddresses([]);
     }
   }, [currentUser]);
 
@@ -40,7 +57,13 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
     setSaveError(null);
     setSaving(true);
     try {
-      const updated = await api.updateMe({ displayName, bio });
+      const updated = await api.updateMe({
+        displayName,
+        bio,
+        ...(currentUser?.role === 'seller' || currentUser?.role === 'admin'
+          ? { storeName, storeLocation, shippingPolicy }
+          : {}),
+      });
       onUserUpdated(updated);
       setSavedMsg('Profile saved!');
       setTimeout(() => setSavedMsg(null), 2000);
@@ -48,6 +71,30 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
       setSaveError(err instanceof Error ? err.message : 'Failed to save profile');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleAddAddress = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaveError(null);
+    try {
+      await api.createAddress({
+        label: addrLabel,
+        fullName: addrName,
+        phone: addrPhone,
+        line1: addrLine1,
+        city: addrCity,
+        state: addrState,
+        postalCode: addrPostal,
+        isDefault: addresses.length === 0,
+      });
+      setAddrLine1('');
+      setAddrCity('');
+      setAddrState('');
+      setAddrPostal('');
+      setAddresses(await api.getAddresses());
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : 'Could not save address');
     }
   };
 
@@ -149,6 +196,24 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             <label>Bio</label>
             <input value={bio} onChange={(e) => setBio(e.target.value)} placeholder="Tell buyers & sellers about you" />
           </div>
+          {(currentUser.role === 'seller' || currentUser.role === 'admin') && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                <div className="wn-field">
+                  <label>Store Name</label>
+                  <input value={storeName} onChange={(e) => setStoreName(e.target.value)} placeholder="Your Store Name" />
+                </div>
+                <div className="wn-field">
+                  <label>Store Location</label>
+                  <input value={storeLocation} onChange={(e) => setStoreLocation(e.target.value)} placeholder="City, State" />
+                </div>
+              </div>
+              <div className="wn-field">
+                <label>Shipping Policy</label>
+                <input value={shippingPolicy} onChange={(e) => setShippingPolicy(e.target.value)} placeholder="Handling & courier policy" />
+              </div>
+            </>
+          )}
           {saveError && <div style={{ color: '#e11d48', fontSize: '0.78rem', fontWeight: 700 }}>{saveError}</div>}
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <button type="submit" className="wn-btn wn-btn-dark" disabled={saving}>
@@ -159,19 +224,120 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         </form>
       </div>
 
-      {wishlist.length > 0 && (
-        <div className="wn-card-light">
-          <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
-            <Bookmark size={14} color="#ff245b" /> Wishlist ({wishlist.length})
+      {/* Saved Shipping Addresses */}
+      <div className="wn-card-light" style={{ gap: 10 }}>
+        <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <MapPin size={14} color="#ff245b" /> Shipping Addresses ({addresses.length})
+        </div>
+        {addresses.map((a) => (
+          <div
+            key={a.id}
+            style={{
+              padding: 9,
+              borderRadius: 10,
+              background: 'var(--surface-light)',
+              border: a.isDefault ? '1.5px solid var(--brand-accent)' : '1px solid var(--border-light)',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 8,
+            }}
+          >
+            <div style={{ fontSize: '0.78rem' }}>
+              <strong>{a.label}</strong> {a.isDefault && <span className="tag-pill sold">DEFAULT</span>}
+              <div>{a.fullName}{a.phone ? ` · ${a.phone}` : ''}</div>
+              <div style={{ color: 'var(--muted-light)' }}>{a.line1}, {a.city} {a.state} {a.postalCode}</div>
+            </div>
+            <div style={{ display: 'flex', gap: 5 }}>
+              {!a.isDefault && (
+                <button
+                  type="button"
+                  className="wn-btn"
+                  style={{ padding: '4px 8px', fontSize: '0.7rem' }}
+                  onClick={async () => {
+                    await api.setDefaultAddress(a.id);
+                    setAddresses(await api.getAddresses());
+                  }}
+                >
+                  Set Default
+                </button>
+              )}
+              <button
+                type="button"
+                className="wn-btn"
+                style={{ padding: '4px 7px', color: '#e11d48' }}
+                aria-label="Delete address"
+                onClick={async () => {
+                  await api.deleteAddress(a.id);
+                  setAddresses(await api.getAddresses());
+                }}
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
           </div>
-          {wishlist.map((p) => (
+        ))}
+        <form onSubmit={handleAddAddress} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+            <div className="wn-field">
+              <label>Label</label>
+              <input value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} placeholder="Home" />
+            </div>
+            <div className="wn-field">
+              <label>Recipient</label>
+              <input value={addrName} onChange={(e) => setAddrName(e.target.value)} required />
+            </div>
+            <div className="wn-field">
+              <label>Phone</label>
+              <input value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} placeholder="+1 555..." />
+            </div>
+          </div>
+          <div className="wn-field">
+            <label>Street Address</label>
+            <input value={addrLine1} onChange={(e) => setAddrLine1(e.target.value)} placeholder="Street & Apt" required />
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+            <div className="wn-field">
+              <label>City</label>
+              <input value={addrCity} onChange={(e) => setAddrCity(e.target.value)} required />
+            </div>
+            <div className="wn-field">
+              <label>State</label>
+              <input value={addrState} onChange={(e) => setAddrState(e.target.value)} />
+            </div>
+            <div className="wn-field">
+              <label>Postal Code</label>
+              <input value={addrPostal} onChange={(e) => setAddrPostal(e.target.value)} required />
+            </div>
+          </div>
+          <button type="submit" className="wn-btn" style={{ alignSelf: 'flex-start' }}>
+            + Add Address
+          </button>
+        </form>
+      </div>
+
+      <div className="wn-card-light">
+        <div style={{ fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Bookmark size={14} color="#ff245b" /> Wishlist ({wishlist.length})
+          </span>
+          <Link to="/browse" style={{ fontSize: '0.74rem', color: 'var(--brand-accent)', fontWeight: 700 }}>
+            Browse Catalog
+          </Link>
+        </div>
+        {wishlist.length === 0 ? (
+          <div style={{ fontSize: '0.8rem', color: 'var(--muted-light)' }}>
+            Save favorite items from product pages to find them here anytime.
+          </div>
+        ) : (
+          wishlist.map((p) => (
             <Link key={p.id} to={`/products/${p.id}`} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', paddingTop: 6, borderTop: '1px solid var(--border-light)' }}>
               <span>{p.title}</span>
               <strong>{formatMoney(p.priceCents)}</strong>
             </Link>
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </div>
 
       <div className="wn-card-light">
         <div style={{ fontWeight: 800, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: 6 }}>

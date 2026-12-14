@@ -1,5 +1,15 @@
 import { Router } from 'express';
-import { db, mapBidRow, mapOrderRow, mapProductRow, mapShowRow, mapUserRow } from '../db.js';
+import {
+  db,
+  mapBidRow,
+  mapOrderRow,
+  mapProductRow,
+  mapReportRow,
+  mapShowRow,
+  mapSuspiciousRow,
+  mapUserRow,
+  recordSuspiciousEvent,
+} from '../db.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { RoomContext } from '../realtime/socketHandlers.js';
 
@@ -18,6 +28,8 @@ export function createAdminRouter(ctx: RoomContext): Router {
       fees: number;
     };
     const activeAuctions = ctx.auctionEngine.listActiveAuctions();
+    const openReportsCount = (db.prepare("SELECT COUNT(*) AS c FROM reports WHERE status = 'open'").get() as { c: number }).c;
+    const suspiciousCount = (db.prepare('SELECT COUNT(*) AS c FROM suspicious_events').get() as { c: number }).c;
 
     res.json({
       usersCount,
@@ -28,6 +40,8 @@ export function createAdminRouter(ctx: RoomContext): Router {
       gmvCents: gmvRow.gmv,
       platformFeesCents: gmvRow.fees,
       activeAuctionsCount: activeAuctions.length,
+      openReportsCount,
+      suspiciousCount,
     });
   });
 
@@ -45,6 +59,15 @@ export function createAdminRouter(ctx: RoomContext): Router {
     const isBanned = req.body?.isBanned !== undefined ? (req.body.isBanned ? 1 : 0) : (target.isBanned ? 1 : 0);
 
     db.prepare('UPDATE users SET role = ?, is_banned = ? WHERE id = ?').run(role, isBanned, target.id);
+    if (isBanned && !target.isBanned) {
+      recordSuspiciousEvent({
+        userId: target.id,
+        username: target.username,
+        eventType: 'account_suspended',
+        severity: 'high',
+        details: `Admin suspended @${target.username}.`,
+      });
+    }
     const updated = db.prepare('SELECT * FROM users WHERE id = ?').get(target.id) as Record<string, unknown>;
     res.json(mapUserRow(updated));
   });
@@ -86,6 +109,32 @@ export function createAdminRouter(ctx: RoomContext): Router {
       .all()
       .map((r) => mapBidRow(r as Record<string, unknown>));
     res.json({ active, recentBids });
+  });
+
+  router.get('/reports', (_req, res) => {
+    const rows = db.prepare('SELECT * FROM reports ORDER BY created_at DESC LIMIT 100').all();
+    res.json(rows.map((r) => mapReportRow(r as Record<string, unknown>)));
+  });
+
+  router.patch('/reports/:id', (req, res) => {
+    const status = String(req.body?.status ?? '');
+    if (!['open', 'resolved', 'dismissed'].includes(status)) {
+      return res.status(400).json({ error: 'Invalid status (open, resolved, dismissed).' });
+    }
+    const adminNotes = String(req.body?.adminNotes ?? '').trim().slice(0, 300);
+    const result = db.prepare('UPDATE reports SET status = ?, admin_notes = ? WHERE id = ?').run(
+      status,
+      adminNotes,
+      req.params.id,
+    );
+    if (result.changes === 0) return res.status(404).json({ error: 'Report not found' });
+    const row = db.prepare('SELECT * FROM reports WHERE id = ?').get(req.params.id) as Record<string, unknown>;
+    res.json(mapReportRow(row));
+  });
+
+  router.get('/suspicious', (_req, res) => {
+    const rows = db.prepare('SELECT * FROM suspicious_events ORDER BY created_at DESC LIMIT 100').all();
+    res.json(rows.map((r) => mapSuspiciousRow(r as Record<string, unknown>)));
   });
 
   return router;

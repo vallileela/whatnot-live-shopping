@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { CreditCard, ShieldCheck, ShoppingCart, Trash2 } from 'lucide-react';
+import { CreditCard, MapPin, ShieldCheck, ShoppingCart, Trash2 } from 'lucide-react';
 import { api, formatMoney, resolveMediaUrl } from '../lib/api';
-import { CartItem, PaymentIntent, User } from '../types';
+import { useBackOverlay } from '../lib/backNav';
+import { CartItem, PaymentIntent, ShippingAddress, User } from '../types';
 
 const SHIPPING_CENTS = 499;
 
@@ -14,22 +15,32 @@ export const CartPage: React.FC<{
 }> = ({ currentUser, onRequireAuth, onRefreshUser, onCartUpdated }) => {
   const navigate = useNavigate();
   const [items, setItems] = useState<CartItem[]>([]);
+  const [addresses, setAddresses] = useState<ShippingAddress[]>([]);
+  const [selectedAddrId, setSelectedAddrId] = useState('');
+  const [customShippingAddr, setCustomShippingAddr] = useState('');
   const [loading, setLoading] = useState(false);
   const [intent, setIntent] = useState<PaymentIntent | null>(null);
   const [methodLabel, setMethodLabel] = useState('Test Mode · SHOPON Card •••• 4242');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  useBackOverlay(Boolean(intent), () => setIntent(null));
+
   const loadCart = useCallback(async () => {
     if (!currentUser) return;
     setLoading(true);
     try {
-      const data = await api.getCart();
+      const [data, addrs] = await Promise.all([api.getCart(), api.getAddresses()]);
       setItems(data);
+      setAddresses(addrs);
+      if (addrs.length > 0 && !selectedAddrId) {
+        const def = addrs.find((a) => a.isDefault) ?? addrs[0];
+        setSelectedAddrId(def.id);
+      }
     } finally {
       setLoading(false);
     }
-  }, [currentUser]);
+  }, [currentUser, selectedAddrId]);
 
   useEffect(() => {
     loadCart();
@@ -89,7 +100,10 @@ export const CartPage: React.FC<{
     setError(null);
     setBusy(true);
     try {
-      await api.confirmCheckout(intent.id, simulateFailure);
+      await api.confirmCheckout(intent.id, simulateFailure, {
+        addressId: selectedAddrId || undefined,
+        shippingAddress: customShippingAddr.trim() || undefined,
+      });
       setIntent(null);
       setItems([]);
       onCartUpdated();
@@ -136,6 +150,11 @@ export const CartPage: React.FC<{
               />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontWeight: 800, fontSize: '0.85rem' }}>{item.title}</div>
+                {(item.selectedColor || item.selectedSize) && (
+                  <div style={{ fontSize: '0.72rem', color: 'var(--brand-accent)', fontWeight: 700 }}>
+                    {[item.selectedColor, item.selectedSize].filter(Boolean).join(' · ')}
+                  </div>
+                )}
                 <div style={{ fontSize: '0.74rem', color: 'var(--muted-light)' }}>
                   @{item.sellerName} · {formatMoney(item.priceCents)} each
                 </div>
@@ -164,6 +183,33 @@ export const CartPage: React.FC<{
             <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: '1rem', borderTop: '1px solid var(--border-light)', paddingTop: 8 }}>
               <span>Total</span>
               <span style={{ color: 'var(--brand-accent)' }}>{formatMoney(totalCents)}</span>
+            </div>
+
+            <div className="wn-field">
+              <label style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <MapPin size={13} /> Shipping Address
+                </span>
+                <Link to="/profile" style={{ fontSize: '0.72rem', color: 'var(--brand-accent)' }}>Manage Saved</Link>
+              </label>
+              {addresses.length > 0 ? (
+                <select value={selectedAddrId} onChange={(e) => setSelectedAddrId(e.target.value)}>
+                  {addresses.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.label}: {a.fullName}, {a.line1}, {a.city} {a.postalCode}
+                    </option>
+                  ))}
+                  <option value="">Enter a different delivery address...</option>
+                </select>
+              ) : null}
+              {(addresses.length === 0 || !selectedAddrId) && (
+                <input
+                  value={customShippingAddr}
+                  onChange={(e) => setCustomShippingAddr(e.target.value)}
+                  placeholder="Full name, street, city, postal code"
+                  style={{ marginTop: 6 }}
+                />
+              )}
             </div>
 
             <div className="wn-field">

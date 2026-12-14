@@ -1,18 +1,20 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Shield, Trash2 } from 'lucide-react';
 import { api, formatMoney } from '../lib/api';
-import { AdminStats, BidRecord, Order, Product, PublicAuctionState, Show, User, UserRole } from '../types';
+import { AdminStats, BidRecord, ModerationReport, Order, Product, PublicAuctionState, Show, SuspiciousEvent, User, UserRole } from '../types';
 
 export const AdminPage: React.FC<{
   currentUser: User | null;
   onRequireAuth: () => void;
 }> = ({ currentUser, onRequireAuth }) => {
-  const [tab, setTab] = useState<'stats' | 'users' | 'products' | 'shows' | 'auctions' | 'orders'>('stats');
+  const [tab, setTab] = useState<'stats' | 'users' | 'products' | 'shows' | 'auctions' | 'orders' | 'reports' | 'suspicious'>('stats');
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
   const [shows, setShows] = useState<Show[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [reports, setReports] = useState<ModerationReport[]>([]);
+  const [suspicious, setSuspicious] = useState<SuspiciousEvent[]>([]);
   const [auctions, setAuctions] = useState<{ active: PublicAuctionState[]; recentBids: BidRecord[] }>({
     active: [],
     recentBids: [],
@@ -23,13 +25,15 @@ export const AdminPage: React.FC<{
     if (!currentUser || currentUser.role !== 'admin') return;
     setError(null);
     try {
-      const [s, u, p, sh, o, a] = await Promise.all([
+      const [s, u, p, sh, o, a, r, susp] = await Promise.all([
         api.adminGetStats(),
         api.adminGetUsers(),
         api.adminGetProducts(),
         api.adminGetShows(),
         api.adminGetOrders(),
         api.adminGetAuctions(),
+        api.adminGetReports(),
+        api.adminGetSuspicious(),
       ]);
       setStats(s);
       setUsers(u);
@@ -37,6 +41,8 @@ export const AdminPage: React.FC<{
       setShows(sh);
       setOrders(o);
       setAuctions(a);
+      setReports(r);
+      setSuspicious(susp);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Admin load failed');
     }
@@ -80,9 +86,11 @@ export const AdminPage: React.FC<{
       {error && <div className="tag-pill live">{error}</div>}
 
       <div className="cat-scroll" style={{ padding: 0 }}>
-        {(['stats', 'users', 'products', 'shows', 'auctions', 'orders'] as const).map((t) => (
+        {(['stats', 'users', 'products', 'shows', 'auctions', 'orders', 'reports', 'suspicious'] as const).map((t) => (
           <button key={t} type="button" className={`cat-chip ${tab === t ? 'active' : ''}`} onClick={() => setTab(t)}>
             {t.toUpperCase()}
+            {t === 'reports' && stats?.openReportsCount ? ` (${stats.openReportsCount})` : ''}
+            {t === 'suspicious' && stats?.suspiciousCount ? ` (${stats.suspiciousCount})` : ''}
           </button>
         ))}
       </div>
@@ -112,6 +120,14 @@ export const AdminPage: React.FC<{
           <div className="kpi-card">
             <div style={{ fontSize: '0.72rem', color: 'var(--muted-light)', fontWeight: 700 }}>TOTAL ORDERS</div>
             <div className="kpi-val">{stats.ordersCount}</div>
+          </div>
+          <div className="kpi-card">
+            <div style={{ fontSize: '0.72rem', color: 'var(--muted-light)', fontWeight: 700 }}>OPEN REPORTS</div>
+            <div className="kpi-val" style={{ color: stats.openReportsCount ? '#e11d48' : undefined }}>{stats.openReportsCount ?? 0}</div>
+          </div>
+          <div className="kpi-card">
+            <div style={{ fontSize: '0.72rem', color: 'var(--muted-light)', fontWeight: 700 }}>SECURITY EVENTS</div>
+            <div className="kpi-val">{stats.suspiciousCount ?? 0}</div>
           </div>
         </div>
       )}
@@ -247,6 +263,72 @@ export const AdminPage: React.FC<{
               </div>
             </div>
           ))}
+        </div>
+      )}
+
+      {tab === 'reports' && (
+        <div className="wn-card-light">
+          <div style={{ fontWeight: 800 }}>User Reports ({reports.length})</div>
+          {reports.length === 0 ? (
+            <div style={{ fontSize: '0.82rem', color: 'var(--muted-light)' }}>No submitted reports yet.</div>
+          ) : (
+            reports.map((r) => (
+              <div key={r.id} style={{ paddingTop: 8, borderTop: '1px solid var(--border-light)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div style={{ fontSize: '0.8rem' }}>
+                  <strong>{r.targetType.toUpperCase()}: {r.targetId}</strong>{' '}
+                  <span className={`tag-pill ${r.status === 'open' ? 'live' : 'sold'}`}>{r.status.toUpperCase()}</span>
+                  <div style={{ color: 'var(--muted-light)', marginTop: 2 }}>
+                    Reported by @{r.reporterName}: &ldquo;{r.reason}&rdquo;
+                  </div>
+                </div>
+                {r.status === 'open' && (
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    <button
+                      type="button"
+                      className="wn-btn wn-btn-brand"
+                      style={{ padding: '4px 8px', fontSize: '0.7rem' }}
+                      onClick={async () => {
+                        await api.adminResolveReport(r.id, 'resolved', 'Reviewed by Trust & Ops');
+                        await loadAll();
+                      }}
+                    >
+                      Resolve
+                    </button>
+                    <button
+                      type="button"
+                      className="wn-btn"
+                      style={{ padding: '4px 8px', fontSize: '0.7rem' }}
+                      onClick={async () => {
+                        await api.adminResolveReport(r.id, 'dismissed', 'Dismissed');
+                        await loadAll();
+                      }}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {tab === 'suspicious' && (
+        <div className="wn-card-light">
+          <div style={{ fontWeight: 800 }}>Security & Suspicious Activity ({suspicious.length})</div>
+          {suspicious.length === 0 ? (
+            <div style={{ fontSize: '0.82rem', color: 'var(--muted-light)' }}>No security alerts recorded.</div>
+          ) : (
+            suspicious.map((ev) => (
+              <div key={ev.id} style={{ paddingTop: 8, borderTop: '1px solid var(--border-light)', fontSize: '0.8rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <strong>{ev.eventType} (@{ev.username})</strong>
+                  <span className={`tag-pill ${ev.severity === 'high' ? 'live' : ''}`}>{ev.severity.toUpperCase()}</span>
+                </div>
+                <div style={{ color: 'var(--muted-light)', fontSize: '0.74rem', marginTop: 2 }}>{ev.details}</div>
+              </div>
+            ))
+          )}
         </div>
       )}
     </div>

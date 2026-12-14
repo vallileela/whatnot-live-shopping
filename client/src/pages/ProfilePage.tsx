@@ -277,8 +277,8 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
             </div>
           </div>
         ))}
-        <form onSubmit={handleAddAddress} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+        <form onSubmit={handleAddAddress} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8 }}>
             <div className="wn-field">
               <label>Label</label>
               <input value={addrLabel} onChange={(e) => setAddrLabel(e.target.value)} placeholder="Home" />
@@ -287,16 +287,16 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <label>Recipient</label>
               <input value={addrName} onChange={(e) => setAddrName(e.target.value)} required />
             </div>
-            <div className="wn-field">
-              <label>Phone</label>
-              <input value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} placeholder="+1 555..." />
-            </div>
+          </div>
+          <div className="wn-field">
+            <label>Phone</label>
+            <input value={addrPhone} onChange={(e) => setAddrPhone(e.target.value)} placeholder="+1 555..." />
           </div>
           <div className="wn-field">
             <label>Street Address</label>
             <input value={addrLine1} onChange={(e) => setAddrLine1(e.target.value)} placeholder="Street & Apt" required />
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 6 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: 8 }}>
             <div className="wn-field">
               <label>City</label>
               <input value={addrCity} onChange={(e) => setAddrCity(e.target.value)} required />
@@ -305,10 +305,10 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
               <label>State</label>
               <input value={addrState} onChange={(e) => setAddrState(e.target.value)} />
             </div>
-            <div className="wn-field">
-              <label>Postal Code</label>
-              <input value={addrPostal} onChange={(e) => setAddrPostal(e.target.value)} required />
-            </div>
+          </div>
+          <div className="wn-field">
+            <label>Postal Code</label>
+            <input value={addrPostal} onChange={(e) => setAddrPostal(e.target.value)} required />
           </div>
           <button type="submit" className="wn-btn" style={{ alignSelf: 'flex-start' }}>
             + Add Address
@@ -339,53 +339,74 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
         )}
       </div>
 
-      <div className="wn-card-light">
-        <div style={{ fontWeight: 800, fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-          <Server size={14} /> Backend API Endpoint (Mobile / LAN)
+      <details className="wn-card-light" style={{ padding: '10px 14px' }}>
+        <summary
+          style={{
+            fontWeight: 700,
+            fontSize: '0.8rem',
+            color: 'var(--muted-light)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 6,
+            cursor: 'pointer',
+            listStyle: 'none',
+          }}
+        >
+          <Server size={14} /> Advanced: Server Connection ({apiUrl || 'Same Origin'})
+        </summary>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 10 }}>
+          <div style={{ display: 'flex', gap: 6 }}>
+            <input
+              value={apiUrl}
+              onChange={(e) => setApiUrl(e.target.value)}
+              placeholder="http://192.168.1.7:4000 or Render URL"
+              style={{
+                flex: 1,
+                minWidth: 0,
+                background: 'var(--surface-light)',
+                border: '1px solid var(--border-light)',
+                borderRadius: 10,
+                padding: '7px 10px',
+                fontSize: '0.78rem',
+              }}
+            />
+            <button
+              type="button"
+              className="wn-btn wn-btn-brand"
+              onClick={() => {
+                setCustomApiBaseUrl(apiUrl);
+                window.location.reload();
+              }}
+            >
+              Apply
+            </button>
+          </div>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="wn-btn"
+              style={{ fontSize: '0.72rem', padding: '5px 10px' }}
+              onClick={() => {
+                setCustomApiBaseUrl('https://whatnot-live-backend.onrender.com');
+                window.location.reload();
+              }}
+            >
+              Use Render Cloud
+            </button>
+            <button
+              type="button"
+              className="wn-btn"
+              style={{ fontSize: '0.72rem', padding: '5px 10px' }}
+              onClick={() => {
+                setCustomApiBaseUrl('');
+                window.location.reload();
+              }}
+            >
+              Reset Default
+            </button>
+          </div>
         </div>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <input
-            value={apiUrl}
-            onChange={(e) => setApiUrl(e.target.value)}
-            placeholder="http://192.168.1.7:4000 or Render URL"
-            style={{ flex: 1, background: 'var(--surface-light)', border: '1px solid var(--border-light)', borderRadius: 10, padding: '7px 10px', fontSize: '0.78rem' }}
-          />
-          <button
-            type="button"
-            className="wn-btn wn-btn-brand"
-            onClick={() => {
-              setCustomApiBaseUrl(apiUrl);
-              window.location.reload();
-            }}
-          >
-            Apply
-          </button>
-        </div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className="wn-btn"
-            style={{ fontSize: '0.72rem', padding: '5px 10px' }}
-            onClick={() => {
-              setCustomApiBaseUrl('https://whatnot-live-backend.onrender.com');
-              window.location.reload();
-            }}
-          >
-            Use Render Cloud
-          </button>
-          <button
-            type="button"
-            className="wn-btn"
-            style={{ fontSize: '0.72rem', padding: '5px 10px' }}
-            onClick={() => {
-              setCustomApiBaseUrl('');
-              window.location.reload();
-            }}
-          >
-            Reset Default
-          </button>
-        </div>
-      </div>
+      </details>
     </div>
   );
 };

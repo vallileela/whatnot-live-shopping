@@ -1107,6 +1107,8 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+  width: 100%;
 }
 
 .wn-field label {
@@ -1118,6 +1120,9 @@ textarea {
 .wn-field input,
 .wn-field select,
 .wn-field textarea {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
   background: var(--surface-light);
   border: 1px solid var(--border-light);
   border-radius: 10px;

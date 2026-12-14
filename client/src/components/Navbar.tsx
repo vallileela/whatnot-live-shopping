@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Bell, LogIn, LogOut, MessageSquare, Package, Search, Shield, ShoppingBag, ShoppingCart, Store, User as UserIcon } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { User } from '../types';
 import { useBackOverlay } from '../lib/backNav';
 
@@ -26,9 +26,29 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenNotifications,
 }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement | null>(null);
 
   useBackOverlay(menuOpen, () => setMenuOpen(false));
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handlePointerDownOutside = (event: PointerEvent | MouseEvent) => {
+      const target = event.target as Node | null;
+      if (menuRef.current && target && !menuRef.current.contains(target)) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDownOutside, true);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDownOutside, true);
+    };
+  }, [menuOpen]);
 
   return (
     <header className="wn-header" style={{ paddingBottom: 10 }}>
@@ -128,7 +148,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </button>
 
         {currentUser ? (
-          <div style={{ position: 'relative' }}>
+          <div ref={menuRef} style={{ position: 'relative' }}>
             <button
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
@@ -153,29 +173,24 @@ export const Navbar: React.FC<NavbarProps> = ({
             </button>
 
             {menuOpen && (
-              <>
-                <div
-                  onClick={() => setMenuOpen(false)}
-                  style={{ position: 'fixed', inset: 0, zIndex: 49 }}
-                />
-                <div
-                  role="menu"
-                  style={{
-                    position: 'absolute',
-                    right: 0,
-                    top: 42,
-                    width: 220,
-                    background: '#ffffff',
-                    border: '1px solid var(--border-light)',
-                    borderRadius: 14,
-                    boxShadow: '0 14px 36px rgba(15,23,42,0.18)',
-                    padding: 8,
-                    zIndex: 50,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 4,
-                  }}
-                >
+              <div
+                role="menu"
+                style={{
+                  position: 'absolute',
+                  right: 0,
+                  top: 42,
+                  width: 220,
+                  background: '#ffffff',
+                  border: '1px solid var(--border-light)',
+                  borderRadius: 14,
+                  boxShadow: '0 14px 36px rgba(15,23,42,0.18)',
+                  padding: 8,
+                  zIndex: 50,
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 4,
+                }}
+              >
                   <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-light)' }}>
                     <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>{currentUser.displayName}</div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--muted-light)' }}>
@@ -263,8 +278,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   >
                     <LogOut size={14} /> Log Out
                   </button>
-                </div>
-              </>
+              </div>
             )}
           </div>
         ) : (

@@ -1,43 +1,59 @@
 import React from 'react';
-import { Home, MessageSquare, Plus, Search, User as UserIcon } from 'lucide-react';
+import { Compass, Home, Plus, ShoppingCart, User as UserIcon } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { User } from '../types';
 
 interface BottomTabBarProps {
   currentUser: User | null;
+  cartCount?: number;
 }
 
-export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
+export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser, cartCount = 0 }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const path = location.pathname;
+
+  const isHome = path === '/';
+  const isExplore = path.startsWith('/browse') || path.startsWith('/products');
+  const isSell = path === '/studio';
+  const isCart = path === '/cart';
+  const isAccount = path === '/profile' || path === '/orders' || path === '/notifications';
 
   return (
     <nav className="bottom-tabs" aria-label="Primary Navigation">
       <button
         type="button"
-        className={`tab-item ${path === '/' ? 'active' : ''}`}
+        className={`tab-item ${isHome ? 'active' : ''}`}
         onClick={() => navigate('/')}
       >
-        <Home size={21} strokeWidth={path === '/' ? 2.6 : 2} fill={path === '/' ? '#111216' : 'none'} />
+        <Home
+          size={21}
+          strokeWidth={isHome ? 2.5 : 2}
+          fill={isHome ? '#ff245b' : 'none'}
+          color={isHome ? '#ff245b' : 'currentColor'}
+        />
         <span>Home</span>
       </button>
 
       <button
         type="button"
-        className={`tab-item ${path.startsWith('/browse') || path.startsWith('/products') ? 'active' : ''}`}
+        className={`tab-item ${isExplore ? 'active' : ''}`}
         onClick={() => navigate('/browse')}
       >
-        <Search size={21} strokeWidth={path.startsWith('/browse') ? 2.6 : 2} />
-        <span>Categories</span>
+        <Compass
+          size={21}
+          strokeWidth={isExplore ? 2.5 : 2}
+          color={isExplore ? '#ff245b' : 'currentColor'}
+        />
+        <span>Explore</span>
       </button>
 
       <button
         type="button"
-        className={`tab-item ${path === '/studio' ? 'active' : ''}`}
+        className={`tab-item ${isSell ? 'active' : ''}`}
         onClick={() => navigate('/studio')}
       >
-        <span className="tab-sell-pill">
+        <span className={`tab-sell-pill ${isSell ? 'active' : ''}`}>
           <Plus size={16} strokeWidth={2.8} />
         </span>
         <span>Sell</span>
@@ -45,27 +61,42 @@ export const BottomTabBar: React.FC<BottomTabBarProps> = ({ currentUser }) => {
 
       <button
         type="button"
-        className={`tab-item ${path === '/orders' || path === '/notifications' ? 'active' : ''}`}
-        onClick={() => navigate('/orders')}
+        className={`tab-item ${isCart ? 'active' : ''}`}
+        onClick={() => navigate('/cart')}
+        style={{ position: 'relative' }}
       >
-        <MessageSquare size={20} strokeWidth={path === '/orders' || path === '/notifications' ? 2.6 : 2} />
-        <span>Activity</span>
+        <span style={{ position: 'relative', display: 'inline-flex' }}>
+          <ShoppingCart
+            size={21}
+            strokeWidth={isCart ? 2.5 : 2}
+            color={isCart ? '#ff245b' : 'currentColor'}
+          />
+          {cartCount > 0 && (
+            <span className="tab-badge-pink">{cartCount}</span>
+          )}
+        </span>
+        <span>Cart</span>
       </button>
 
       <button
         type="button"
-        className={`tab-item ${path === '/profile' ? 'active' : ''}`}
+        className={`tab-item ${isAccount ? 'active' : ''}`}
         onClick={() => navigate('/profile')}
       >
         {currentUser ? (
           <span
             className="avatar-circle"
-            style={{ width: 22, height: 22, fontSize: '0.68rem', background: currentUser.avatarColor }}
+            style={{
+              width: 22,
+              height: 22,
+              fontSize: '0.68rem',
+              background: isAccount ? '#ff245b' : currentUser.avatarColor,
+            }}
           >
             {currentUser.username[0].toUpperCase()}
           </span>
         ) : (
-          <UserIcon size={20} />
+          <UserIcon size={21} color={isAccount ? '#ff245b' : 'currentColor'} />
         )}
         <span>Account</span>
       </button>

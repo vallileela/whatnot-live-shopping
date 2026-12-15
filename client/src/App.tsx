@@ -323,7 +323,7 @@ const MobileShell: React.FC<ShellProps> = ({
           </Routes>
         </main>
 
-        {!inLiveRoom && !inLogin && <BottomTabBar currentUser={currentUser} />}
+        {!inLiveRoom && !inLogin && <BottomTabBar currentUser={currentUser} cartCount={cartCount} />}
       </div>
     </div>
   );

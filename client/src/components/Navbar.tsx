@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bell, LogIn, LogOut, MessageSquare, Package, Search, Shield, ShoppingBag, ShoppingCart, Store, User as UserIcon } from 'lucide-react';
+import { Bell, LogOut, Package, Search, Shield, ShoppingBag, Store, User as UserIcon, Wallet } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import { formatMoney } from '../lib/api';
 import { User } from '../types';
 import { useBackOverlay } from '../lib/backNav';
 
@@ -20,9 +21,9 @@ export const Navbar: React.FC<NavbarProps> = ({
   searchQuery,
   onSearchChange,
   onLogout,
-  cartCount,
+  cartCount: _cartCount,
   unreadNotifications,
-  onOpenCart,
+  onOpenCart: _onOpenCart,
   onOpenNotifications,
 }) => {
   const navigate = useNavigate();
@@ -52,124 +53,45 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   return (
     <header className="wn-header" style={{ paddingBottom: 10 }}>
-      <div className="wn-header-top" style={{ gap: 6 }}>
+      <div className="wn-header-top" style={{ gap: 8 }}>
         <div
           className="wn-search-bar"
-          style={{ flex: 1, minWidth: 0, padding: '8px 11px', border: '1px solid #d1d5db', background: '#f8f8fa' }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            padding: '9px 13px',
+            border: '1.5px solid #e5e7eb',
+            background: '#f5f6f8',
+          }}
         >
-          <Search size={15} color="#4b5563" style={{ flexShrink: 0 }} />
+          <Search size={16} color="#ff245b" style={{ flexShrink: 0 }} />
           <input
             type="text"
             placeholder="Search SHOPON"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
             aria-label="Search SHOPON"
-            style={{ minWidth: 0, width: '100%', fontSize: '0.88rem' }}
+            style={{ minWidth: 0, width: '100%', fontSize: '0.9rem' }}
           />
         </div>
 
-        <button
-          type="button"
-          className="wn-btn"
-          onClick={onOpenNotifications}
-          style={{ padding: '5px', border: 'none', background: 'transparent', position: 'relative', flexShrink: 0 }}
-          aria-label="Messages"
-        >
-          <MessageSquare size={19} color="#111216" />
-        </button>
-
-        <button
-          type="button"
-          className="wn-btn"
-          onClick={onOpenNotifications}
-          style={{ padding: '5px', border: 'none', background: 'transparent', position: 'relative', flexShrink: 0 }}
-          aria-label="Notifications"
-        >
-          <Bell size={19} color="#111216" />
-          {unreadNotifications > 0 && (
-            <span
-              style={{
-                position: 'absolute',
-                top: 0,
-                right: 0,
-                background: 'var(--brand-accent)',
-                color: '#fff',
-                fontSize: '0.62rem',
-                fontWeight: 800,
-                borderRadius: 999,
-                minWidth: 16,
-                height: 16,
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              {unreadNotifications}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          className="wn-btn"
-          onClick={onOpenCart}
-          style={{
-            width: 34,
-            height: 34,
-            padding: 0,
-            borderRadius: 999,
-            border: '2px solid #111216',
-            background: '#ffe600',
-            position: 'relative',
-            flexShrink: 0,
-          }}
-          aria-label="Cart"
-        >
-          <ShoppingCart size={17} color="#111216" />
-          {cartCount > 0 && (
-            <span
-              style={{
-                position: 'absolute',
-                top: -4,
-                right: -4,
-                background: 'var(--brand-accent)',
-                color: '#fff',
-                fontSize: '0.62rem',
-                fontWeight: 800,
-                borderRadius: 999,
-                minWidth: 16,
-                height: 16,
-                display: 'grid',
-                placeItems: 'center',
-              }}
-            >
-              {cartCount}
-            </span>
-          )}
-        </button>
-
         {currentUser ? (
-          <div ref={menuRef} style={{ position: 'relative' }}>
+          <div ref={menuRef} style={{ position: 'relative', flexShrink: 0 }}>
             <button
               type="button"
+              className="wn-btn"
               onClick={() => setMenuOpen((o) => !o)}
               aria-label="Account menu"
               aria-expanded={menuOpen}
               style={{
-                width: 34,
-                height: 34,
-                borderRadius: 999,
-                border: '2px solid #ffe600',
-                background: currentUser.avatarColor || '#111216',
-                color: '#ffffff',
-                display: 'grid',
-                placeItems: 'center',
-                cursor: 'pointer',
-                fontWeight: 900,
-                fontSize: '0.78rem',
+                padding: '6px',
+                border: 'none',
+                background: 'transparent',
+                position: 'relative',
                 flexShrink: 0,
               }}
             >
-              {currentUser.username[0].toUpperCase()}
+              <Wallet size={21} color="#111216" strokeWidth={2} />
             </button>
 
             {menuOpen && (
@@ -179,10 +101,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                   position: 'absolute',
                   right: 0,
                   top: 42,
-                  width: 220,
+                  width: 230,
                   background: '#ffffff',
                   border: '1px solid var(--border-light)',
-                  borderRadius: 14,
+                  borderRadius: 16,
                   boxShadow: '0 14px 36px rgba(15,23,42,0.18)',
                   padding: 8,
                   zIndex: 50,
@@ -191,10 +113,23 @@ export const Navbar: React.FC<NavbarProps> = ({
                   gap: 4,
                 }}
               >
-                  <div style={{ padding: '6px 8px', borderBottom: '1px solid var(--border-light)' }}>
-                    <div style={{ fontWeight: 800, fontSize: '0.84rem' }}>{currentUser.displayName}</div>
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 10,
+                      background: 'linear-gradient(135deg, #fff1f5 0%, #fffbeb 100%)',
+                      border: '1px solid #fecdd3',
+                      marginBottom: 2,
+                    }}
+                  >
+                    <div style={{ fontWeight: 800, fontSize: '0.84rem', color: '#111216' }}>
+                      {currentUser.displayName}
+                    </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--muted-light)' }}>
                       @{currentUser.username} · {currentUser.role.toUpperCase()}
+                    </div>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 900, color: '#ff245b', marginTop: 4 }}>
+                      Wallet: {formatMoney(currentUser.balanceCents)}
                     </div>
                   </div>
                   <button
@@ -206,7 +141,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       navigate('/profile');
                     }}
                   >
-                    <UserIcon size={14} /> My Account
+                    <UserIcon size={14} /> My Account & Wallet
                   </button>
                   {currentUser.role === 'seller' || currentUser.role === 'admin' ? (
                     <button
@@ -284,14 +219,45 @@ export const Navbar: React.FC<NavbarProps> = ({
         ) : (
           <button
             type="button"
-            className="wn-btn wn-btn-brand"
+            className="wn-btn"
             onClick={() => navigate('/login')}
-            style={{ padding: '6px 10px', fontSize: '0.72rem', flexShrink: 0, whiteSpace: 'nowrap' }}
+            aria-label="Wallet and Sign In"
+            style={{ padding: '6px', border: 'none', background: 'transparent', position: 'relative', flexShrink: 0 }}
           >
-            <LogIn size={12} />
-            Sign In
+            <Wallet size={21} color="#111216" strokeWidth={2} />
           </button>
         )}
+
+        <button
+          type="button"
+          className="wn-btn"
+          onClick={onOpenNotifications}
+          style={{ padding: '6px', border: 'none', background: 'transparent', position: 'relative', flexShrink: 0 }}
+          aria-label="Notifications"
+        >
+          <Bell size={21} color="#111216" strokeWidth={2} />
+          {unreadNotifications > 0 && (
+            <span
+              style={{
+                position: 'absolute',
+                top: -1,
+                right: -1,
+                background: 'var(--brand-gradient)',
+                color: '#fff',
+                fontSize: '0.62rem',
+                fontWeight: 800,
+                borderRadius: 999,
+                minWidth: 16,
+                height: 16,
+                padding: '0 4px',
+                display: 'grid',
+                placeItems: 'center',
+              }}
+            >
+              {unreadNotifications}
+            </span>
+          )}
+        </button>
       </div>
     </header>
   );

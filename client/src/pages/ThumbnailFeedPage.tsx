@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Play, User as UserIcon } from 'lucide-react';
+import { ChevronRight, Play, User as UserIcon } from 'lucide-react';
 import { api, formatMoney, resolveMediaUrl } from '../lib/api';
 import { getSocket } from '../lib/socket';
 import { FeedItem, PublicAuctionState, User } from '../types';
@@ -229,90 +229,195 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
             </button>
           </div>
         ) : (
-          <div className="shows-grid-2">
-            {items.map((item) => {
-              const liveSec =
-                item.activeAuction && item.activeAuction.status === 'live'
-                  ? Math.max(0, Math.ceil((item.activeAuction.endsAt - nowMs) / 1000))
-                  : null;
+          (() => {
+            const hero = items[0];
+            const rest = items.slice(1);
+            const heroSec =
+              hero.activeAuction && hero.activeAuction.status === 'live'
+                ? Math.max(0, Math.ceil((hero.activeAuction.endsAt - nowMs) / 1000))
+                : null;
 
-              return (
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                {/* Featured Live Card (Matches Attached Layout + SHOPON Colour Identity) */}
                 <div
-                  key={item.id}
-                  className="wn-show-card"
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => openInVerticalSwipe(item.targetId)}
+                  className="wn-hero-card"
+                  onClick={() => openInVerticalSwipe(hero.targetId)}
                 >
-                  {/* Seller Header Above Thumbnail (Whatnot Style) */}
-                  <Link
-                    to={`/sellers/${item.sellerId}`}
-                    onClick={(e) => e.stopPropagation()}
-                    className="wn-seller-top"
-                  >
-                    <span
-                      className="avatar-circle"
-                      style={{ width: 22, height: 22, fontSize: '0.66rem', background: item.sellerAvatarColor }}
+                  <div className="wn-hero-seller-bar">
+                    <Link
+                      to={`/sellers/${hero.sellerId}`}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0 }}
                     >
-                      {item.sellerName[0].toUpperCase()}
-                    </span>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {item.sellerName}
-                    </span>
-                  </Link>
+                      <span
+                        className="avatar-circle"
+                        style={{
+                          width: 32,
+                          height: 32,
+                          fontSize: '0.8rem',
+                          background: 'var(--brand-gradient)',
+                          boxShadow: '0 2px 8px rgba(255, 36, 91, 0.3)',
+                        }}
+                      >
+                        {hero.sellerName[0].toUpperCase()}
+                      </span>
+                      <span style={{ fontWeight: 800, fontSize: '0.92rem', color: '#111216' }}>
+                        {hero.sellerName}
+                      </span>
+                      <ChevronRight size={17} color="#374151" />
+                    </Link>
 
-                  {/* Portrait 9:12 Thumbnail */}
-                  <div className="wn-card-media">
-                    <img src={resolveMediaUrl(item.imageUrl)} alt={item.title} loading="lazy" />
+                    <span
+                      style={{
+                        fontSize: '0.72rem',
+                        fontWeight: 800,
+                        color: '#ff245b',
+                        background: '#fff1f5',
+                        border: '1px solid #fecdd3',
+                        borderRadius: 999,
+                        padding: '3px 9px',
+                      }}
+                    >
+                      {hero.category}
+                    </span>
+                  </div>
 
-                    <div className="wn-card-top">
-                      {item.isLive ? (
-                        <span className="pill-live" style={{ background: '#dc2626', borderRadius: 7 }}>
-                          Live · {item.viewerCount}
+                  <div className="wn-hero-media">
+                    <img src={resolveMediaUrl(hero.imageUrl)} alt={hero.title} />
+
+                    <div className="wn-card-top" style={{ top: 10, left: 10, right: 10 }}>
+                      {hero.isLive ? (
+                        <span className="pill-live" style={{ background: 'var(--brand-gradient)', padding: '5px 11px', fontSize: '0.74rem' }}>
+                          <Play size={11} color="#ffffff" fill="#ffffff" /> Live · {hero.viewerCount}
                         </span>
-                      ) : item.kind === 'show' ? (
-                        <span className="pill-upcoming" style={{ borderRadius: 7 }}>Upcoming</span>
+                      ) : hero.kind === 'show' ? (
+                        <span className="pill-upcoming" style={{ padding: '5px 11px' }}>Upcoming</span>
                       ) : (
-                        <span className="pill-upcoming" style={{ borderRadius: 7 }}>{formatMoney(item.priceCents)}</span>
+                        <span className="pill-upcoming" style={{ padding: '5px 11px' }}>{formatMoney(hero.priceCents)}</span>
                       )}
 
-                      {item.kind === 'product' && item.videoUrl && (
-                        <span
-                          style={{
-                            width: 24,
-                            height: 24,
-                            borderRadius: 999,
-                            background: 'rgba(17, 18, 22, 0.72)',
-                            border: '1px solid rgba(255, 255, 255, 0.65)',
-                            display: 'grid',
-                            placeItems: 'center',
-                            pointerEvents: 'none',
-                          }}
-                        >
-                          <Play size={11} color="#ffffff" fill="#ffffff" />
+                      {hero.activeAuction && hero.activeAuction.status === 'live' && (
+                        <span className="pill-upcoming" style={{ background: 'rgba(17, 18, 22, 0.85)', color: '#ffe600', border: '1px solid rgba(255, 230, 0, 0.5)' }}>
+                          {formatMoney(hero.activeAuction.currentBidCents)} · {heroSec !== null ? `${heroSec}s` : 'LIVE'}
                         </span>
                       )}
                     </div>
 
-                    {item.activeAuction && item.activeAuction.status === 'live' && (
-                      <div className="wn-card-bid-overlay">
-                        <span>{formatMoney(item.activeAuction.currentBidCents)}</span>
-                        <span style={{ color: '#ffe600' }}>
-                          {liveSec !== null ? `00:${String(liveSec).padStart(2, '0')}` : 'LIVE'}
-                        </span>
+                    <div className="wn-hero-scrim">
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ fontWeight: 900, fontSize: '0.98rem', lineHeight: 1.2 }}>
+                          {hero.title}
+                        </div>
+                        <div style={{ fontSize: '0.75rem', color: 'rgba(255,255,255,0.82)', marginTop: 2 }}>
+                          Tap to watch &amp; bid live
+                        </div>
                       </div>
-                    )}
-                  </div>
-
-                  {/* Bold 2-line Title & Blue Category Below Thumbnail */}
-                  <div className="wn-card-title">{item.title}</div>
-                  <div className="wn-cat-link">
-                    {item.category}
-                    {item.kind === 'product' ? ` · ${formatMoney(item.priceCents)}` : ''}
+                      <span
+                        className="wn-btn wn-btn-brand"
+                        style={{ flexShrink: 0, padding: '6px 12px', fontSize: '0.74rem' }}
+                      >
+                        <Play size={12} fill="#ffffff" /> Watch
+                      </span>
+                    </div>
                   </div>
                 </div>
-              );
-            })}
-          </div>
+
+                {/* 2-Column Live Shows & Drops Grid */}
+                {rest.length > 0 && (
+                  <>
+                    <div className="section-heading" style={{ fontSize: '0.94rem' }}>
+                      <span>Live Shows &amp; Trending Drops</span>
+                      <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#ff245b' }}>
+                        {items.length} active
+                      </span>
+                    </div>
+                    <div className="shows-grid-2">
+                      {rest.map((item) => {
+                        const liveSec =
+                          item.activeAuction && item.activeAuction.status === 'live'
+                            ? Math.max(0, Math.ceil((item.activeAuction.endsAt - nowMs) / 1000))
+                            : null;
+
+                        return (
+                          <div
+                            key={item.id}
+                            className="wn-show-card"
+                            style={{ cursor: 'pointer' }}
+                            onClick={() => openInVerticalSwipe(item.targetId)}
+                          >
+                            <Link
+                              to={`/sellers/${item.sellerId}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="wn-seller-top"
+                            >
+                              <span
+                                className="avatar-circle"
+                                style={{ width: 22, height: 22, fontSize: '0.66rem', background: item.sellerAvatarColor }}
+                              >
+                                {item.sellerName[0].toUpperCase()}
+                              </span>
+                              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {item.sellerName}
+                              </span>
+                            </Link>
+
+                            <div className="wn-card-media">
+                              <img src={resolveMediaUrl(item.imageUrl)} alt={item.title} loading="lazy" />
+
+                              <div className="wn-card-top">
+                                {item.isLive ? (
+                                  <span className="pill-live" style={{ background: 'var(--brand-gradient)', borderRadius: 7 }}>
+                                    Live · {item.viewerCount}
+                                  </span>
+                                ) : item.kind === 'show' ? (
+                                  <span className="pill-upcoming" style={{ borderRadius: 7 }}>Upcoming</span>
+                                ) : (
+                                  <span className="pill-upcoming" style={{ borderRadius: 7 }}>{formatMoney(item.priceCents)}</span>
+                                )}
+
+                                {item.kind === 'product' && item.videoUrl && (
+                                  <span
+                                    style={{
+                                      width: 24,
+                                      height: 24,
+                                      borderRadius: 999,
+                                      background: 'rgba(17, 18, 22, 0.72)',
+                                      border: '1px solid rgba(255, 255, 255, 0.65)',
+                                      display: 'grid',
+                                      placeItems: 'center',
+                                      pointerEvents: 'none',
+                                    }}
+                                  >
+                                    <Play size={11} color="#ffffff" fill="#ffffff" />
+                                  </span>
+                                )}
+                              </div>
+
+                              {item.activeAuction && item.activeAuction.status === 'live' && (
+                                <div className="wn-card-bid-overlay">
+                                  <span>{formatMoney(item.activeAuction.currentBidCents)}</span>
+                                  <span style={{ color: '#ffe600' }}>
+                                    {liveSec !== null ? `00:${String(liveSec).padStart(2, '0')}` : 'LIVE'}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="wn-card-title">{item.title}</div>
+                            <div className="wn-cat-link">
+                              {item.category}
+                              {item.kind === 'product' ? ` · ${formatMoney(item.priceCents)}` : ''}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            );
+          })()
         )}
       </div>
     </div>

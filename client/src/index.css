@@ -356,8 +356,13 @@ textarea {
 }
 
 .cat-story-card.active {
-  background: #ffe600;
+  background: linear-gradient(135deg, #ff245b 0%, #f50068 100%);
   border: 2px solid #111216;
+  box-shadow: 0 6px 16px rgba(255, 36, 91, 0.25), 0 0 0 2px rgba(255, 230, 0, 0.9);
+}
+
+.cat-story-card.active .cat-story-label {
+  color: #ffffff;
 }
 
 .cat-story-label {
@@ -667,6 +672,7 @@ textarea {
 }
 
 .tab-item {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -693,12 +699,40 @@ textarea {
 
 .wn-cat-link {
   font-size: 0.72rem;
-  font-weight: 600;
-  color: #2563eb;
+  font-weight: 700;
+  color: #f50068;
 }
 
 .tab-item.active {
-  color: #111216;
+  color: #ff245b;
+}
+
+.tab-item.active::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: 20%;
+  right: 20%;
+  height: 2.5px;
+  border-radius: 999px;
+  background: var(--brand-gradient);
+}
+
+.tab-badge-pink {
+  position: absolute;
+  top: -5px;
+  right: -8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--brand-gradient);
+  color: #ffffff;
+  font-size: 0.6rem;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 2px 6px rgba(255, 36, 91, 0.35);
 }
 
 .tab-sell-pill {
@@ -710,6 +744,55 @@ textarea {
   color: #111216;
   display: grid;
   place-items: center;
+}
+
+.tab-sell-pill.active {
+  border-color: #ff245b;
+  color: #ff245b;
+  background: #fff1f5;
+}
+
+.wn-hero-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.wn-hero-seller-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wn-hero-media {
+  position: relative;
+  aspect-ratio: 4 / 4.25;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #14161f;
+  box-shadow: 0 12px 28px rgba(17, 18, 22, 0.14);
+  border: 1.5px solid rgba(255, 36, 91, 0.22);
+}
+
+.wn-hero-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wn-hero-scrim {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 28px 14px 12px;
+  background: linear-gradient(to top, rgba(9, 10, 14, 0.9) 0%, rgba(9, 10, 14, 0.48) 55%, transparent 100%);
+  color: #ffffff;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
 }
 
 /* LIVE ROOM */
@@ -1365,6 +1448,103 @@ textarea {
   color: #6b7280;
   line-height: 1.45;
   margin-top: 2px;
+}
+
+/* Whatnot-style SHOPON Account Page & Sub-Screens */
+.wn-sub-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.wn-sub-back {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--border-light);
+  background: #ffffff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.wn-account-row {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid #f1f3f6;
+  background: #ffffff;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.wn-account-row:active {
+  background: #fff5f7;
+}
+
+.wn-account-icon-circle {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  background: #f3f4f6;
+  color: #111216;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.wn-account-row-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.wn-account-row-text strong {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: #111216;
+}
+
+.wn-account-row-text span {
+  font-size: 0.75rem;
+  color: #6b7280;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wn-switch {
+  width: 44px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: #d1d5db;
+  padding: 2px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  transition: background 0.16s ease;
+  flex-shrink: 0;
+}
+
+.wn-switch.on {
+  background: var(--brand-gradient);
+  justify-content: flex-end;
+}
+
+.wn-switch-knob {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
 }
 
 .shopon-legal-link {

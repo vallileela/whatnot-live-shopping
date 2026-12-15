@@ -1557,3 +1557,492 @@ textarea {
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* ---------- SHOPON Whatnot-Matched Auth Flows ---------- */
+.shopon-auth-screen {
+  background: radial-gradient(circle at 50% 0%, rgba(255, 230, 0, 0.1) 0%, rgba(255, 36, 91, 0.05) 22%, #ffffff 52%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  min-height: 100%;
+  padding: max(18px, env(safe-area-inset-top)) 22px max(22px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+
+.shopon-auth-container {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.shopon-auth-container:not(.is-form-step) {
+  min-height: 100%;
+  justify-content: space-between;
+}
+
+.shopon-auth-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 14px;
+  padding-top: clamp(18px, 4vh, 38px);
+  margin-bottom: 22px;
+}
+
+.shopon-auth-logo-wrap {
+  width: 68px;
+  height: 68px;
+  border-radius: 18px;
+  padding: 2.5px;
+  background: linear-gradient(135deg, #ffe600 0%, #ff245b 58%, #f50068 100%);
+  box-shadow: 0 10px 26px rgba(255, 36, 91, 0.24);
+  overflow: hidden;
+}
+
+.shopon-auth-logo-wrap img {
+  width: 100%;
+  height: 100%;
+  border-radius: 15.5px;
+  object-fit: cover;
+  display: block;
+}
+
+.shopon-auth-title {
+  margin: 0;
+  font-size: 1.75rem;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: #111116;
+  line-height: 1.15;
+}
+
+.shopon-pill-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+  width: 100%;
+}
+
+.shopon-pill-btn {
+  width: 100%;
+  height: 50px;
+  border-radius: 999px;
+  border: none;
+  font-size: 0.96rem;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: transform 0.12s ease, opacity 0.15s ease;
+}
+
+.shopon-pill-btn:active {
+  transform: scale(0.985);
+}
+
+.shopon-pill-btn.yellow {
+  background: linear-gradient(135deg, #ffe81f 0%, #ffd000 100%);
+  color: #141418;
+  box-shadow: 0 8px 20px rgba(255, 208, 0, 0.3);
+}
+
+.shopon-pill-google-badge {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+}
+
+.shopon-pill-btn.brand {
+  background: linear-gradient(135deg, #ff3b5c 0%, #f50068 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(245, 0, 104, 0.28);
+}
+
+.shopon-pill-btn.coral-outline {
+  background: #fff1f5;
+  color: #d60054;
+  border: 1.5px solid #ff3b5c;
+  box-shadow: 0 4px 12px rgba(255, 36, 91, 0.12);
+}
+
+.shopon-pill-btn.soft {
+  background: #fff1f5;
+  color: #b8004a;
+  border: 1px solid #ffd1df;
+}
+
+.shopon-pill-btn.muted-cta {
+  background: #f29ab4;
+  color: #ffffff;
+}
+
+.shopon-auth-form-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 44px;
+  margin-bottom: 14px;
+}
+
+.shopon-auth-close-btn {
+  width: 38px;
+  height: 38px;
+  border: none;
+  background: transparent;
+  color: #111116;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  padding: 0;
+  cursor: pointer;
+}
+
+.shopon-auth-mini-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  padding: 2px;
+  margin: 0 auto;
+  background: linear-gradient(135deg, #ffe600 0%, #ff245b 60%, #f50068 100%);
+  box-shadow: 0 4px 12px rgba(255, 36, 91, 0.22);
+  overflow: hidden;
+}
+
+.shopon-auth-mini-logo img {
+  width: 100%;
+  height: 100%;
+  border-radius: 10px;
+  object-fit: cover;
+  display: block;
+}
+
+.shopon-auth-topbar-spacer {
+  width: 38px;
+}
+
+.shopon-auth-form-stage {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.shopon-auth-form-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shopon-auth-heading-left {
+  margin: 0;
+  font-size: 1.68rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #111116;
+  line-height: 1.18;
+}
+
+.shopon-auth-form-sub {
+  margin: 2px 0 0;
+  font-size: 0.92rem;
+  color: #52525b;
+  font-weight: 400;
+}
+
+.shopon-auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shopon-boxed-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: #ffffff;
+  border: 1.5px solid #e2e4ea;
+  border-radius: 14px;
+  padding: 7px 14px 8px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.shopon-boxed-field:focus-within {
+  border-color: #141418;
+  box-shadow: 0 0 0 3px rgba(255, 36, 91, 0.11);
+}
+
+.shopon-boxed-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  line-height: 1.2;
+}
+
+.shopon-boxed-field label {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #686b75;
+  margin: 0;
+  line-height: 1.2;
+}
+
+.shopon-req {
+  color: #ff245b;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.shopon-boxed-field input,
+.shopon-boxed-field select {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 2px 0 0;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: #111116;
+  min-width: 0;
+}
+
+.shopon-boxed-field input::placeholder {
+  color: #b4b7c2;
+  font-weight: 400;
+}
+
+.shopon-boxed-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.shopon-eye-btn {
+  border: none;
+  background: transparent;
+  color: #71717a;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.shopon-forgot-link {
+  background: none;
+  border: none;
+  padding: 4px 8px;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #d60054;
+  cursor: pointer;
+}
+
+.shopon-consent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.shopon-consent-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.84rem;
+  line-height: 1.38;
+  color: #27272a;
+  cursor: pointer;
+}
+
+.shopon-consent-row input[type='checkbox'] {
+  width: 19px;
+  height: 19px;
+  margin-top: 1px;
+  accent-color: #ff245b;
+  flex-shrink: 0;
+}
+
+.shopon-auth-submit-btn {
+  margin-top: 8px;
+}
+
+.shopon-auth-footer {
+  margin-top: auto;
+  padding-top: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.shopon-auth-footer.is-compact {
+  margin-top: 14px;
+  padding-top: 8px;
+  gap: 8px;
+}
+
+.shopon-auth-inline-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  color: #52525b;
+  font-weight: 500;
+}
+
+.shopon-inline-switch-btn {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  font: inherit;
+  font-weight: 800;
+  color: #ff245b;
+  cursor: pointer;
+}
+
+.shopon-auth-legal {
+  margin: 0;
+  font-size: 0.78rem;
+  color: #52525b;
+  line-height: 1.45;
+  max-width: 280px;
+}
+
+.shopon-chooser-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(17, 17, 22, 0.48);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 22px;
+}
+
+.shopon-chooser-card {
+  width: 100%;
+  max-width: 356px;
+  background: #ffffff;
+  border-radius: 18px;
+  padding: 28px 20px 22px;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.25);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.shopon-chooser-title {
+  margin: 14px 0 4px;
+  font-size: 1.28rem;
+  font-weight: 700;
+  color: #111116;
+}
+
+.shopon-chooser-subtitle {
+  margin: 0 0 18px;
+  font-size: 0.88rem;
+  color: #52525b;
+}
+
+.shopon-chooser-list {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.shopon-chooser-empty {
+  font-size: 0.82rem;
+  color: #71717a;
+  padding: 10px 8px;
+}
+
+.shopon-chooser-row {
+  width: 100%;
+  border: none;
+  background: transparent;
+  border-radius: 12px;
+  padding: 10px 8px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.shopon-chooser-row:hover {
+  background: #f4f4f6;
+}
+
+.shopon-chooser-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.shopon-chooser-avatar.color-0 {
+  background: #5c6bc0;
+}
+
+.shopon-chooser-avatar.color-1 {
+  background: #ff245b;
+}
+
+.shopon-chooser-avatar.color-2 {
+  background: #6a1b9a;
+}
+
+.shopon-chooser-add-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #3f3f46;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.shopon-chooser-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.shopon-chooser-name {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: #111116;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shopon-chooser-email {
+  font-size: 0.77rem;
+  color: #71717a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

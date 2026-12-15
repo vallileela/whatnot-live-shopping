@@ -105,6 +105,7 @@ export interface InternalAuctionState {
 
 export type PublicAuctionState = Omit<InternalAuctionState, 'highMaxBidCents'> & {
   minNextBidCents: number;
+  serverNow?: number;
 };
 
 export interface BidRecord {

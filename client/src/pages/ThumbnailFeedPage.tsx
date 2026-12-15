@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronRight, Play, User as UserIcon } from 'lucide-react';
-import { api, formatMoney, resolveMediaUrl } from '../lib/api';
+import { api, computeClockOffsetMs, formatAuctionCountdown, formatMoney, resolveMediaUrl } from '../lib/api';
 import { getSocket } from '../lib/socket';
 import { FeedItem, PublicAuctionState, User } from '../types';
 
@@ -74,11 +74,15 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
   const [items, setItems] = useState<FeedItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [nowMs, setNowMs] = useState(Date.now());
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
 
   const loadFeed = useCallback(async () => {
     setLoading(true);
     try {
       const data = await api.getFeed({ category, q: searchQuery });
+      const withNow = data.find((it) => typeof it.activeAuction?.serverNow === 'number')?.activeAuction?.serverNow;
+      if (withNow) setClockOffsetMs(computeClockOffsetMs(withNow));
+      setNowMs(Date.now());
       setItems(data);
     } catch {
       try {
@@ -137,6 +141,8 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
     };
 
     const onAuction = (p: { showId: string; auction: PublicAuctionState | null }) => {
+      if (p.auction?.serverNow) setClockOffsetMs(computeClockOffsetMs(p.auction.serverNow));
+      setNowMs(Date.now());
       setItems((prev) =>
         prev.map((it) =>
           it.showId === p.showId
@@ -234,7 +240,7 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
             const rest = items.slice(1);
             const heroSec =
               hero.activeAuction && hero.activeAuction.status === 'live'
-                ? Math.max(0, Math.ceil((hero.activeAuction.endsAt - nowMs) / 1000))
+                ? formatAuctionCountdown(hero.activeAuction.endsAt, nowMs, clockOffsetMs).label
                 : null;
 
             return (
@@ -299,7 +305,7 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
 
                       {hero.activeAuction && hero.activeAuction.status === 'live' && (
                         <span className="pill-upcoming" style={{ background: 'rgba(17, 18, 22, 0.85)', color: '#ffe600', border: '1px solid rgba(255, 230, 0, 0.5)' }}>
-                          {formatMoney(hero.activeAuction.currentBidCents)} · {heroSec !== null ? `${heroSec}s` : 'LIVE'}
+                          {formatMoney(hero.activeAuction.currentBidCents)} · {heroSec !== null ? heroSec : 'LIVE'}
                         </span>
                       )}
                     </div>
@@ -334,9 +340,9 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
                     </div>
                     <div className="shows-grid-2">
                       {rest.map((item) => {
-                        const liveSec =
+                        const liveLabel =
                           item.activeAuction && item.activeAuction.status === 'live'
-                            ? Math.max(0, Math.ceil((item.activeAuction.endsAt - nowMs) / 1000))
+                            ? formatAuctionCountdown(item.activeAuction.endsAt, nowMs, clockOffsetMs).label
                             : null;
 
                         return (
@@ -398,7 +404,7 @@ export const ThumbnailFeedPage: React.FC<ThumbnailFeedPageProps> = ({
                                 <div className="wn-card-bid-overlay">
                                   <span>{formatMoney(item.activeAuction.currentBidCents)}</span>
                                   <span style={{ color: '#ffe600' }}>
-                                    {liveSec !== null ? `00:${String(liveSec).padStart(2, '0')}` : 'LIVE'}
+                                    {liveLabel !== null ? liveLabel : 'LIVE'}
                                   </span>
                                 </div>
                               )}

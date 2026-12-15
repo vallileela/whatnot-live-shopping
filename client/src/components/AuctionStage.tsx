@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Flame, Gavel, Pin, ShoppingBag, Zap } from 'lucide-react';
 import { Listing, PublicAuctionState, User } from '../types';
-import { formatMoney } from '../lib/api';
+import { computeClockOffsetMs, formatAuctionCountdown, formatMoney } from '../lib/api';
 
 interface AuctionStageProps {
   listings: Listing[];
@@ -38,8 +38,10 @@ export const AuctionStage: React.FC<AuctionStageProps> = ({
     return () => clearInterval(id);
   }, []);
 
-  const remainingMs = auction && auction.status === 'live' ? Math.max(0, auction.endsAt - nowMs) : 0;
-  const remainingSec = Math.ceil(remainingMs / 1000);
+  const clockOffsetMs = computeClockOffsetMs(auction?.serverNow);
+  const { remainingSec, label: countdownLabel } = auction && auction.status === 'live'
+    ? formatAuctionCountdown(auction.endsAt, nowMs, clockOffsetMs)
+    : { remainingSec: 0, label: '00:00' };
   const isWinning = Boolean(currentUser && auction?.highBidderId === currentUser.id);
   const pinnedListing = listings.find((l) => l.id === pinnedListingId) ?? null;
 
@@ -128,7 +130,7 @@ export const AuctionStage: React.FC<AuctionStageProps> = ({
 
               {auction.status === 'live' ? (
                 <div className={`auction-timer ${remainingSec <= 5 ? 'urgent' : ''}`}>
-                  00:{String(remainingSec).padStart(2, '0')}
+                  {countdownLabel}
                 </div>
               ) : (
                 <span className="tag sold" style={{ fontSize: '0.82rem', padding: '5px 10px' }}>

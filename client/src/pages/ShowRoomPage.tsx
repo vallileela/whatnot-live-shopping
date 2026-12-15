@@ -22,7 +22,7 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { api, formatMoney } from '../lib/api';
+import { api, computeClockOffsetMs, formatAuctionCountdown, formatMoney } from '../lib/api';
 import { useBackOverlay } from '../lib/backNav';
 import { getSocket } from '../lib/socket';
 import {
@@ -88,6 +88,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
   const [askQuestion, setAskQuestion] = useState(false);
   const [sendingChat, setSendingChat] = useState(false);
   const [nowMs, setNowMs] = useState(Date.now());
+  const [clockOffsetMs, setClockOffsetMs] = useState(0);
   const [showStore, setShowStore] = useState(false);
   const [showMaxBidSheet, setShowMaxBidSheet] = useState(false);
   const [customBidDollars, setCustomBidDollars] = useState('');
@@ -128,6 +129,10 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
         setShow(data);
         setListings(data.listings);
         setAuction(data.activeAuction ?? null);
+        if (data.activeAuction?.serverNow) {
+          setClockOffsetMs(computeClockOffsetMs(data.activeAuction.serverNow));
+        }
+        setNowMs(Date.now());
         setViewerCount(data.viewerCount);
         api
           .getSellerProfile(data.sellerId)
@@ -172,6 +177,10 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
       if (payload.showId !== id) return;
       setViewerCount(payload.viewerCount);
       setAuction(payload.auction);
+      if (payload.auction?.serverNow) {
+        setClockOffsetMs(computeClockOffsetMs(payload.auction.serverNow));
+      }
+      setNowMs(Date.now());
       setGiveaway(payload.giveaway);
       setHasEnteredGiveaway(payload.hasEnteredGiveaway);
       setPinnedListingId(payload.pinnedListingId);
@@ -191,6 +200,8 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
     const onAuctionStarted = (a: PublicAuctionState) => {
       if (a.showId === id) {
         setAuction(a);
+        if (a.serverNow) setClockOffsetMs(computeClockOffsetMs(a.serverNow));
+        setNowMs(Date.now());
         setShow((prev) => (prev ? { ...prev, status: 'live' } : prev));
       }
     };
@@ -198,6 +209,8 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
     const onAuctionUpdated = (payload: { auction: PublicAuctionState; extended: boolean }) => {
       if (payload.auction.showId === id) {
         setAuction(payload.auction);
+        if (payload.auction.serverNow) setClockOffsetMs(computeClockOffsetMs(payload.auction.serverNow));
+        setNowMs(Date.now());
         if (payload.extended) flashToast('Anti-snipe! +5s added');
       }
     };
@@ -205,6 +218,8 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
     const onAuctionEnded = (payload: { auction: PublicAuctionState; order: Order | null }) => {
       if (payload.auction.showId === id) {
         setAuction(payload.auction);
+        if (payload.auction.serverNow) setClockOffsetMs(computeClockOffsetMs(payload.auction.serverNow));
+        setNowMs(Date.now());
         if (payload.order) {
           onRefreshUser();
           if (currentUser && payload.order.buyerId === currentUser.id) {
@@ -288,8 +303,9 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
   }
 
   const isHost = Boolean(currentUser && currentUser.id === show.sellerId);
-  const remainingMs = auction && auction.status === 'live' ? Math.max(0, auction.endsAt - nowMs) : 0;
-  const remainingSec = Math.ceil(remainingMs / 1000);
+  const { remainingSec, label: countdownLabel } = auction && auction.status === 'live'
+    ? formatAuctionCountdown(auction.endsAt, nowMs, clockOffsetMs)
+    : { remainingSec: 0, label: '00:00' };
   const isWinning = Boolean(currentUser && auction?.highBidderId === currentUser.id);
   const queuedAuctions = listings.filter((l) => l.saleType === 'auction' && l.status === 'queued');
   const nextQueuedAuction = queuedAuctions[0] ?? null;
@@ -958,7 +974,7 @@ export const ShowRoomPage: React.FC<ShowRoomPageProps> = ({
                       marginTop: 2,
                     }}
                   >
-                    00:{String(remainingSec).padStart(2, '0')}
+                    {countdownLabel}
                   </div>
                 ) : (
                   <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#16c784' }}>

@@ -103,7 +103,7 @@ db.exec(`
     bid_increment_cents INTEGER NOT NULL DEFAULT 100,
     price_cents INTEGER NOT NULL DEFAULT 0,
     quantity INTEGER NOT NULL DEFAULT 1,
-    duration_seconds INTEGER NOT NULL DEFAULT 15,
+    duration_seconds INTEGER NOT NULL DEFAULT 60,
     sudden_death INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL DEFAULT 'queued',
     sort_order INTEGER NOT NULL DEFAULT 0,
@@ -478,11 +478,11 @@ export function seedIfEmpty(): void {
     `);
 
     const seedListings = [
-      ['item-1', 'show-pokemon-breaks', 'prod-1', 'Charizard ex SAR #201 - PSA 10 Gem Mint', 'Freshly graded slab, clean corners, ships in bubble mailer with tracking.', '/thumbs/prod-1.jpg', 'auction', 100, 500, 0, 1, 15, 0, 'queued', 1],
-      ['item-2', 'show-pokemon-breaks', 'prod-2', 'Japanese 151 Booster Box (Factory Sealed)', 'Shrink-wrapped booster box. Pulled live on stream or shipped sealed!', '/thumbs/prod-2.jpg', 'auction', 1000, 200, 0, 1, 20, 0, 'queued', 2],
-      ['item-3', 'show-pokemon-breaks', 'prod-3', 'Ultra Pro Magnetic One-Touch 35pt (5-Pack)', 'Buy-It-Now add-on to bundle with your slab wins!', '/thumbs/prod-3.jpg', 'bin', 0, 100, 1400, 12, 15, 0, 'queued', 3],
-      ['item-4', 'show-sneaker-steals', 'prod-4', 'Jordan 1 Retro High OG "Chicago Lost & Found" Sz 10.5', 'Deadstock with OG box & receipt. Verified authentic.', '/thumbs/prod-4.jpg', 'auction', 2500, 500, 0, 1, 15, 1, 'queued', 1],
-      ['item-5', 'show-sneaker-steals', 'prod-5', 'Nike Dunk Low "Panda" Sz 9.5 - Buy It Now', 'Brand new in box, ships next business day.', '/thumbs/prod-5.jpg', 'bin', 0, 100, 11500, 4, 15, 0, 'queued', 2],
+      ['item-1', 'show-pokemon-breaks', 'prod-1', 'Charizard ex SAR #201 - PSA 10 Gem Mint', 'Freshly graded slab, clean corners, ships in bubble mailer with tracking.', '/thumbs/prod-1.jpg', 'auction', 100, 500, 0, 1, 60, 0, 'queued', 1],
+      ['item-2', 'show-pokemon-breaks', 'prod-2', 'Japanese 151 Booster Box (Factory Sealed)', 'Shrink-wrapped booster box. Pulled live on stream or shipped sealed!', '/thumbs/prod-2.jpg', 'auction', 1000, 200, 0, 1, 60, 0, 'queued', 2],
+      ['item-3', 'show-pokemon-breaks', 'prod-3', 'Ultra Pro Magnetic One-Touch 35pt (5-Pack)', 'Buy-It-Now add-on to bundle with your slab wins!', '/thumbs/prod-3.jpg', 'bin', 0, 100, 1400, 12, 60, 0, 'queued', 3],
+      ['item-4', 'show-sneaker-steals', 'prod-4', 'Jordan 1 Retro High OG "Chicago Lost & Found" Sz 10.5', 'Deadstock with OG box & receipt. Verified authentic.', '/thumbs/prod-4.jpg', 'auction', 2500, 500, 0, 1, 60, 1, 'queued', 1],
+      ['item-5', 'show-sneaker-steals', 'prod-5', 'Nike Dunk Low "Panda" Sz 9.5 - Buy It Now', 'Brand new in box, ships next business day.', '/thumbs/prod-5.jpg', 'bin', 0, 100, 11500, 4, 60, 0, 'queued', 2],
     ];
     for (const l of seedListings) {
       insertListing.run(...l);
@@ -620,6 +620,9 @@ export function seedIfEmpty(): void {
       "UPDATE listings SET image_url = ? WHERE id = ? AND (image_url = '' OR image_url LIKE 'https://images.unsplash.com/%')",
     ).run(`/thumbs/prod-${i}.jpg`, `item-${i}`);
   }
+  db.prepare(
+    "UPDATE listings SET duration_seconds = 60 WHERE id IN ('item-1', 'item-2', 'item-4') AND status = 'queued' AND duration_seconds IN (15, 20)",
+  ).run();
 
   // Enrich seeded stores and catalog metadata once where empty
   db.prepare(
@@ -783,7 +786,7 @@ export function mapListingRow(row: Record<string, unknown>): Listing {
     bidIncrementCents: Number(row.bid_increment_cents),
     priceCents: Number(row.price_cents),
     quantity: Number(row.quantity),
-    durationSeconds: Number(row.duration_seconds),
+    durationSeconds: Number(row.duration_seconds) || 60,
     suddenDeath: Boolean(row.sudden_death),
     status: row.status as Listing['status'],
     sortOrder: Number(row.sort_order),

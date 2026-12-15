@@ -1,6 +1,7 @@
 import { v4 as uuidv4 } from 'uuid';
 import { InternalAuctionState, Listing, PublicAuctionState } from '../types.js';
 
+export const DEFAULT_AUCTION_DURATION_SECONDS = 60;
 export const ANTI_SNIPE_THRESHOLD_MS = 5000;
 export const ANTI_SNIPE_RESET_MS = 5000;
 export const PLATFORM_FEE_RATE = 0.08; // 8% Whatnot-style marketplace fee
@@ -16,7 +17,7 @@ export interface BidPlacementResult {
 
 export type AuctionEndCallback = (endedAuction: InternalAuctionState) => void;
 
-export function toPublicAuction(auction: InternalAuctionState): PublicAuctionState {
+export function toPublicAuction(auction: InternalAuctionState, now = Date.now()): PublicAuctionState {
   const { highMaxBidCents: _hidden, ...rest } = auction;
   const minNextBidCents =
     auction.bidCount === 0
@@ -26,6 +27,7 @@ export function toPublicAuction(auction: InternalAuctionState): PublicAuctionSta
   return {
     ...rest,
     minNextBidCents,
+    serverNow: now,
   };
 }
 
@@ -128,7 +130,7 @@ export function applyBidToAuction(
 
   return {
     accepted: true,
-    auction: toPublicAuction(auction),
+    auction: toPublicAuction(auction, now),
     extended,
     outbidUserId,
   };
@@ -167,6 +169,9 @@ export class AuctionEngine {
       throw new Error('An auction is already live in this show.');
     }
 
+    const durationSeconds =
+      listing.durationSeconds > 0 ? listing.durationSeconds : DEFAULT_AUCTION_DURATION_SECONDS;
+
     const state: InternalAuctionState = {
       id: uuidv4(),
       showId: listing.showId,
@@ -181,7 +186,7 @@ export class AuctionEngine {
       highBidderName: null,
       highMaxBidCents: 0,
       bidCount: 0,
-      endsAt: now + listing.durationSeconds * 1000,
+      endsAt: now + durationSeconds * 1000,
       suddenDeath: listing.suddenDeath,
       extendedCount: 0,
       status: 'live',
@@ -192,7 +197,7 @@ export class AuctionEngine {
 
     this.activeByShow.set(listing.showId, state);
     this.scheduleExpiration(listing.showId, state.endsAt - now);
-    return toPublicAuction(state);
+    return toPublicAuction(state, now);
   }
 
   placeBid(

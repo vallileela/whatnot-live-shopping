@@ -40,6 +40,7 @@ export interface PublicAuctionState {
   winnerId: string | null;
   winnerName: string | null;
   finalPriceCents: number | null;
+  serverNow?: number;
 }
 
 export interface Show {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { applyBidToAuction } from '../src/realtime/auctionEngine.ts';
-import type { InternalAuctionState } from '../src/types.ts';
+import { applyBidToAuction, AuctionEngine, DEFAULT_AUCTION_DURATION_SECONDS } from '../src/realtime/auctionEngine.ts';
+import type { InternalAuctionState, Listing } from '../src/types.ts';
 
 function makeAuction(overrides: Partial<InternalAuctionState> = {}): InternalAuctionState {
   const now = 1_000_000;
@@ -87,4 +87,32 @@ test('seller cannot bid on own auction', () => {
   const res = applyBidToAuction(auction, 'seller-1', 'cardvault_live', 'seller-1', 500, 1_001_000);
   assert.equal(res.accepted, false);
   assert.match(res.reason ?? '', /cannot bid/i);
+});
+
+test('auction engine defaults duration to 60s and emits authoritative serverNow', () => {
+  assert.equal(DEFAULT_AUCTION_DURATION_SECONDS, 60);
+  const engine = new AuctionEngine(() => {});
+  const startNow = 2_000_000;
+  const listing: Listing = {
+    id: 'item-default',
+    showId: 'show-sync',
+    productId: null,
+    title: 'Synchronized Grail',
+    description: 'Default 60s test',
+    imageUrl: '',
+    saleType: 'auction',
+    startingBidCents: 100,
+    bidIncrementCents: 100,
+    priceCents: 0,
+    quantity: 1,
+    durationSeconds: 0, // falls back to DEFAULT_AUCTION_DURATION_SECONDS (60s)
+    suddenDeath: false,
+    status: 'queued',
+    sortOrder: 1,
+  };
+
+  const started = engine.startAuction(listing, startNow);
+  assert.equal(started.serverNow, startNow);
+  assert.equal(started.endsAt, startNow + 60_000);
+  engine.forceEnd('show-sync');
 });

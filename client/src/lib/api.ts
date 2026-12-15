@@ -113,6 +113,26 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
 
 export const formatMoney = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
+export function computeClockOffsetMs(serverNow?: number): number {
+  return typeof serverNow === 'number' && Number.isFinite(serverNow) ? serverNow - Date.now() : 0;
+}
+
+export function formatAuctionCountdown(
+  endsAt: number,
+  nowMs: number,
+  clockOffsetMs = 0,
+): { remainingMs: number; remainingSec: number; label: string } {
+  const remainingMs = Math.max(0, endsAt - (nowMs + clockOffsetMs));
+  const remainingSec = Math.ceil(remainingMs / 1000);
+  const mins = Math.floor(remainingSec / 60);
+  const secs = remainingSec % 60;
+  return {
+    remainingMs,
+    remainingSec,
+    label: `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`,
+  };
+}
+
 export const api = {
   getUsers: () => request<User[]>('/api/auth/users'),
   getUser: (id: string) => request<User>(`/api/auth/users/${id}`),

@@ -58,7 +58,7 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
   const [saleType, setSaleType] = useState<'auction' | 'bin'>('auction');
   const [startDollars, setStartDollars] = useState('5');
   const [binDollars, setBinDollars] = useState('25');
-  const [durationSeconds, setDurationSeconds] = useState('15');
+  const [durationSeconds, setDurationSeconds] = useState('60');
   const [suddenDeath, setSuddenDeath] = useState(false);
   const [quantity, setQuantity] = useState('3');
 
@@ -674,7 +674,7 @@ export const SellerStudioPage: React.FC<SellerStudioPageProps> = ({
               <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
                 <div className="wn-field" style={{ flex: 1 }}>
                   <label>Timer (seconds)</label>
-                  <input type="number" min="5" max="120" value={durationSeconds} onChange={(e) => setDurationSeconds(e.target.value)} />
+                  <input type="number" min="5" max="300" value={durationSeconds} onChange={(e) => setDurationSeconds(e.target.value)} />
                 </div>
                 <label style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.78rem', marginTop: 16 }}>
                   <input type="checkbox" checked={suddenDeath} onChange={(e) => setSuddenDeath(e.target.checked)} />

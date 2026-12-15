@@ -194,7 +194,7 @@ export function createShowsRouter(ctx: RoomContext): Router {
       Math.max(100, Number(bidIncrementCents) || 100),
       Math.max(100, Number(priceCents) || 1000),
       resolvedSaleType === 'bin' ? Math.max(1, Number(quantity) || 1) : 1,
-      Math.min(120, Math.max(5, Number(durationSeconds) || 15)),
+      Math.min(300, Math.max(5, Number(durationSeconds) || 60)),
       suddenDeath ? 1 : 0,
       countRow.maxOrder + 1,
     );

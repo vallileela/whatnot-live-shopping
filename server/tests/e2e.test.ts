@@ -249,45 +249,73 @@ test('SHOPON end-to-end buyer, seller, checkout, live auction, and admin workflo
     assert.equal(showRes.status, 201);
     const showId = showRes.data.id;
 
-    const listingRes = await apiCall<{ id: string }>(`/api/shows/${showId}/listings`, {
+    const listingRes = await apiCall<{ id: string; durationSeconds: number }>(`/api/shows/${showId}/listings`, {
       method: 'POST',
       token: sellerToken,
       body: JSON.stringify({
         title: 'Live Auction Slab',
         saleType: 'auction',
         startingBidCents: 500,
-        durationSeconds: 10,
       }),
     });
     assert.equal(listingRes.status, 201);
+    assert.equal(listingRes.data.durationSeconds, 60);
 
+    // Connect two buyers simultaneously and verify synchronized 60s countdown + shared bid updates
     const sock = ioClient(baseUrl, { transports: ['websocket'] });
+    const sock2 = ioClient(baseUrl, { transports: ['websocket'] });
+    let buyer1EndsAt = 0;
+    let buyer2EndsAt = 0;
+
     await new Promise<void>((resolve, reject) => {
       const t = setTimeout(() => reject(new Error('Socket E2E timeout')), 5000);
-      sock.on('connect', () => {
-        sock.emit('show:join', { showId, userId: buyerReg.data.user.id });
+      let joinedCount = 0;
+      let startedTriggered = false;
+      const maybeStart = () => {
+        joinedCount += 1;
+        if (joinedCount === 2 && !startedTriggered) {
+          startedTriggered = true;
+          sock.emit(
+            'auction:start',
+            { showId, listingId: listingRes.data.id, userId: sellerReg.data.user.id },
+            (ack: { ok: boolean }) => assert.equal(ack.ok, true),
+          );
+        }
+      };
+
+      sock.on('connect', () => sock.emit('show:join', { showId, userId: buyerReg.data.user.id }));
+      sock2.on('connect', () => sock2.emit('show:join', { showId }));
+      sock.on('show:state', maybeStart);
+      sock2.on('show:state', maybeStart);
+
+      sock2.on('auction:started', (a: { endsAt: number; serverNow?: number }) => {
+        buyer2EndsAt = a.endsAt;
       });
-      sock.on('show:state', () => {
-        sock.emit(
-          'auction:start',
-          { showId, listingId: listingRes.data.id, userId: sellerReg.data.user.id },
-          (ack: { ok: boolean }) => assert.equal(ack.ok, true),
-        );
-      });
-      sock.on('auction:started', () => {
+      sock.on('auction:started', (a: { endsAt: number; serverNow?: number }) => {
+        buyer1EndsAt = a.endsAt;
+        assert.ok(a.serverNow && Math.abs(a.endsAt - a.serverNow - 60_000) < 500, 'Default auction duration must be 60s');
         sock.emit(
           'auction:bid',
           { showId, userId: buyerReg.data.user.id, maxBidCents: 1200 },
           (ack: { ok: boolean }) => assert.equal(ack.ok, true),
         );
       });
-      sock.on('auction:updated', (u: { auction: { currentBidCents: number; highBidderId: string } }) => {
+
+      let updatedCount = 0;
+      const onUpdated = (u: { auction: { currentBidCents: number; highBidderId: string; endsAt: number } }) => {
         assert.equal(u.auction.currentBidCents, 500);
         assert.equal(u.auction.highBidderId, buyerReg.data.user.id);
-        clearTimeout(t);
-        sock.disconnect();
-        resolve();
-      });
+        updatedCount += 1;
+        if (updatedCount >= 2) {
+          assert.equal(buyer1EndsAt, buyer2EndsAt, 'Both buyers must receive identical backend endsAt');
+          clearTimeout(t);
+          sock.disconnect();
+          sock2.disconnect();
+          resolve();
+        }
+      };
+      sock.on('auction:updated', onUpdated);
+      sock2.on('auction:updated', onUpdated);
     });
 
     // 7. Admin stats accessible with admin token
